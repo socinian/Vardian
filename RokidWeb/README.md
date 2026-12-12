@@ -45,6 +45,7 @@ The page loads three.js from the jsDelivr CDN through the import map in `index.h
 ### Keys and settings
 
 - **R** recenters; **F** toggles fullscreen; **M** cycles the display mode; **Esc** leaves fullscreen.
+- **H** (or **?**) shows or hides a key legend floating in front of you. It is drawn in the 3D scene, so you can read it on the glasses in fullscreen, in 2D and in stereo. Its top line shows the current display mode and image view.
 - **Display mode:** Auto picks full SBS when the window is at least 3× wider than tall, otherwise 2D. Choose **Half SBS** when the glasses are in half SBS (1920×1080 stereo). Each eye is then rendered squeezed horizontally, and the glasses stretch it back.
 - **Prediction:** how far ahead (ms) the head pose is extrapolated to hide display lag. Raise it if objects trail your head; lower it if they overshoot when you stop.
 - **Low latency** (on by default): uses a "desynchronized" canvas, so in fullscreen Chrome can show frames without waiting for its compositor. This saves about one frame (~16 ms at 60 Hz). Untick it if you see horizontal tearing. The page reloads when you change it.
@@ -75,8 +76,12 @@ The layout comes from the file name:
 
 Files named `depth`, `normal` or `mask` are skipped. If a file is named the wrong way, use the **Layout** menu to override it, or **Swap eyes** (**X**) if the depth looks inside out.
 
-- **View**: *Fixed in the room* places the image where you are looking and leaves it there; **Place in front** (**P**) moves it to your current gaze. *Fill my view* keeps it centred in front of you as you turn (**V** switches).
-- **Size** and **Distance**: the image is fitted into a 16:9 frame of this width, at this distance. Real-world scale doesn't matter for stereo photos: the depth comes from the image itself. Pick what is comfortable. A typical choice is about 2 m wide at 2.5 m.
+- **View** (**V** cycles through them):
+  - *Screen: each eye fills its half* (the default). When an image opens, and whenever you press **R**, the left-eye image exactly fills the left half of the window and the right-eye image the right half. The aspect ratio is kept, with black bars if the shapes differ. The image then stays put in the room, so turning your head pans it and shows black past its edges. No extra eye separation is added, so the image's own stereo is shown unchanged.
+    **Lock to screen** (**L**) keeps the image fixed on the display instead, like a plain SBS video player: head motion doesn't move it at all.
+  - *Panel in the room*: a panel of the chosen size, placed straight ahead. **R** brings it back in front of you, and **Place in front** (**P**) moves it to where you are looking.
+  - *Fill my view*: fitted into the view, following your head.
+- **Size** and **Distance** (panel and fill views only): the image is fitted into a 16:9 frame of this width, at this distance. Real-world scale doesn't matter for stereo photos: the depth comes from the image itself.
 - The demo scene is hidden while an image is shown, unless **Demo scene** is ticked. **C** closes the image.
 - To check the stereo without the glasses, set **Display mode** to Full SBS. The two halves of the page are then the two eyes.
 

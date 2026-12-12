@@ -7,10 +7,14 @@ import { StereoGallery, LEFT_EYE_LAYER, RIGHT_EYE_LAYER } from './stereo-gallery
 
 const defaults = {
   mode: 'auto', predictionMs: 30, focalPx: 2360, ipdMm: 63, lowLatency: true, recenterOnPutOn: true,
-  galleryView: 'room', galleryWidth: 2.0, galleryDistance: 2.5, keepDemo: false,
+  galleryView: 'screen', galleryWidth: 1.6, galleryDistance: 2.5, keepDemo: false, lockToScreen: false,
 };
 const settings = { ...defaults, ...JSON.parse(localStorage.getItem('rokid-webhid') || '{}') };
 const save = () => localStorage.setItem('rokid-webhid', JSON.stringify(settings));
+// v2: the first gallery default (2 m at 2.5 m) filled the whole view; use the new default.
+if (!settings.galleryV2) { if (settings.galleryWidth === 2.0) settings.galleryWidth = defaults.galleryWidth; settings.galleryV2 = true; save(); }
+// v3: the new "screen" view (each eye fills its half) becomes the default.
+if (!settings.galleryV3) { settings.galleryView = 'screen'; settings.galleryV3 = true; save(); }
 
 const EYE_HEIGHT_PX = 1080;        // one eye image on the glasses
 const EYE_HEIGHT_M = 1.6;          // virtual eye height above the floor
@@ -59,6 +63,7 @@ scene.add(demo);
 buildScene(demo);
 
 const gallery = new StereoGallery(scene, head);
+const help = createHelp(head); // H: key legend floating in front of you
 
 // ---------------------------------------------------------------------------
 // Glasses
@@ -88,10 +93,15 @@ $('connect').addEventListener('click', async () => {
     showError(err.name === 'NotFoundError' ? 'No device chosen.' : String(err.message || err));
   }
 });
-$('recenter').addEventListener('click', () => glasses.recenter());
+// Recentering makes the current heading "ahead"; an open image moves there too.
+function recenter() {
+  glasses.recenter();
+  gallery.placeAhead();
+}
+$('recenter').addEventListener('click', recenter);
 
 // Glasses' own controls (read from the sensor stream).
-glasses.addEventListener('puton', () => { if (settings.recenterOnPutOn) glasses.recenter(); });
+glasses.addEventListener('puton', () => { if (settings.recenterOnPutOn) recenter(); });
 glasses.addEventListener('rawbutton', (e) => console.log('Rokid raw button/event byte:', e.detail.value));
 
 if (!RokidGlasses.isSupported()) {
@@ -170,18 +180,20 @@ $('lowLatency').addEventListener('change', () => {
   location.reload(); // context attributes are fixed at creation
 });
 $('mode').value = settings.mode;
-$('mode').addEventListener('change', () => { settings.mode = $('mode').value; save(); });
+$('mode').addEventListener('change', () => { settings.mode = $('mode').value; save(); refreshHelp(); });
 
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
   const key = e.key.toLowerCase();
-  if (galleryKey(e)) { e.preventDefault(); return; }
-  if (key === 'r') glasses.recenter();
+  if (galleryKey(e)) { e.preventDefault(); refreshHelp(); return; }
+  if (key === 'r') recenter();
   else if (key === 'f') fullscreenOnGlasses();
+  else if (key === 'h' || key === '?') help.toggle();
   else if (key === 'm') {
     settings.mode = modes[(modes.indexOf(settings.mode) + 1) % modes.length];
     $('mode').value = settings.mode; save();
-  }
+  } else return;
+  refreshHelp();
 });
 
 window.addEventListener('resize', () => renderer.setSize(window.innerWidth, window.innerHeight));
@@ -191,7 +203,7 @@ function showError(text) { $('error').textContent = text; }
 // ---------------------------------------------------------------------------
 // Stereo image gallery
 
-const galleryViews = ['room', 'view'];
+const galleryViews = ['screen', 'room', 'view'];
 gallery.widthM = settings.galleryWidth;
 gallery.distanceM = settings.galleryDistance;
 gallery.setViewMode(settings.galleryView);
@@ -224,6 +236,17 @@ $('galleryWidth').addEventListener('input', () => { gallery.widthM = settings.ga
 $('galleryDistance').addEventListener('input', () => { gallery.distanceM = settings.galleryDistance; gallery.relayout(); });
 $('keepDemo').checked = !!settings.keepDemo;
 $('keepDemo').addEventListener('change', () => { settings.keepDemo = $('keepDemo').checked; save(); });
+$('lockToScreen').checked = !!settings.lockToScreen;
+$('lockToScreen').addEventListener('change', () => setLockToScreen($('lockToScreen').checked));
+gallery.setLockToScreen(settings.lockToScreen);
+
+function setLockToScreen(locked) {
+  settings.lockToScreen = locked;
+  $('lockToScreen').checked = locked;
+  save();
+  gallery.setLockToScreen(locked);
+  refreshHelp();
+}
 
 gallery.addEventListener('error', (e) => showError(`Could not open image: ${e.detail.message || e.detail}`));
 gallery.addEventListener('change', renderGallery);
@@ -235,6 +258,7 @@ function setGalleryView(view) {
   $('galleryView').value = view;
   save();
   gallery.setViewMode(view);
+  refreshHelp();
 }
 
 function renderGallery() {
@@ -293,6 +317,7 @@ function galleryKey(e) {
     case 'p': gallery.placeInFront(); return true;
     case 'x': gallery.toggleSwap(); return true;
     case 'c': gallery.close(); return true;
+    case 'l': setLockToScreen(!settings.lockToScreen); return true;
     case 'v': setGalleryView(galleryViews[(galleryViews.indexOf(settings.galleryView) + 1) % galleryViews.length]); return true;
   }
   return false;
@@ -331,9 +356,11 @@ renderer.setAnimationLoop(() => {
   const width = window.innerWidth, height = window.innerHeight;
   const mode = resolveMode(width, height);
   const fov = 2 * Math.atan(EYE_HEIGHT_PX / 2 / settings.focalPx) * THREE.MathUtils.RAD2DEG;
-  const half = settings.ipdMm / 2000;
+  // Screen view: no eye offset, so each image maps straight onto its half.
+  const half = gallery.flatEyes ? 0 : settings.ipdMm / 2000;
   gallery.update(fov, mode === 'full' ? (width / 2) / height : width / height);
   demo.visible = !gallery.active || settings.keepDemo;
+  help.update(fov, mode === 'full' ? (width / 2) / height : width / height);
 
   if (mode === 'mono') {
     leftEye.position.set(0, 0, 0);
@@ -425,7 +452,7 @@ function buildScene(scene) {
   scene.add(ring);
 
   // A 1 m wide panel straight ahead at 2 m: check the scale against the room.
-  const panel = textPanel(['1 m wide panel, 2 m away', 'R = recenter   M = mode'], 1.0, 0.3);
+  const panel = textPanel(['1 m wide panel, 2 m away', 'R = recenter   M = mode   H = help'], 1.0, 0.3);
   panel.position.copy(ahead(0, 2, EYE_HEIGHT_M - 0.45));
   panel.lookAt(head.position.clone().setY(panel.position.y));
   scene.add(panel);
@@ -463,7 +490,13 @@ function textCanvas(lines, widthPx, heightPx, color, background) {
   }
   ctx.fillStyle = color;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const size = Math.floor(heightPx / (lines.length + 1));
+  // Line height from the box height, then shrunk until the widest line fits
+  // inside the border with a margin.
+  let size = Math.floor(heightPx / (lines.length + 1));
+  const maxWidth = widthPx * 0.9;
+  ctx.font = `600 ${size}px system-ui, sans-serif`;
+  const widest = Math.max(...lines.map((line) => ctx.measureText(line).width));
+  if (widest > maxWidth) size = Math.floor(size * maxWidth / widest);
   ctx.font = `600 ${size}px system-ui, sans-serif`;
   lines.forEach((line, i) => ctx.fillText(line, widthPx / 2, heightPx * (i + 1) / (lines.length + 1)));
   const texture = new THREE.CanvasTexture(canvas);
@@ -482,4 +515,93 @@ function textSprite(text, color, heightM) {
 function textPanel(lines, widthM, heightM) {
   const texture = textCanvas(lines, 1024, Math.round(1024 * heightM / widthM), '#e8f6ff', '#0d2230');
   return new THREE.Mesh(new THREE.PlaneGeometry(widthM, heightM), new THREE.MeshBasicMaterial({ map: texture }));
+}
+
+// ---------------------------------------------------------------------------
+// Key legend (H): a panel that rides on the head, in front of everything, and
+// is seen by both eyes, so it reads correctly in 2D and in stereo.
+
+const HELP_KEYS = [
+  ['H', 'Show / hide this help'],
+  ['R', 'Recenter (look ahead first)'],
+  ['F', 'Fullscreen on the glasses'],
+  ['M', 'Display mode: auto / 2D / half / full SBS'],
+  ['Esc', 'Leave fullscreen'],
+  null,
+  ['← →', 'Previous / next image'],
+  ['V', 'Image view: screen / panel / fill'],
+  ['L', 'Lock image to screen (no panning)'],
+  ['X', 'Swap eyes'],
+  ['P', 'Place image in front'],
+  ['C', 'Close image'],
+];
+
+function createHelp(parent) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1400; canvas.height = 1000;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+  mesh.renderOrder = 1000; // drawn last, over images and the demo scene
+  mesh.visible = false;
+  parent.add(mesh);
+  const DIST = 1.5; // m: in front of the images (2.5 m)
+
+  function draw(stateLine) {
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(10, 28, 40, 0.92)';
+    ctx.strokeStyle = '#7fd4ff'; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.roundRect(4, 4, W - 8, H - 8, 36); ctx.fill(); ctx.stroke();
+    const pad = 70, rowH = (H - 2 * pad - 130) / HELP_KEYS.length;
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#e8f6ff'; ctx.font = '700 64px system-ui, sans-serif';
+    ctx.fillText('Keys', pad, pad + 30);
+    ctx.fillStyle = '#9fd8ff'; ctx.font = '500 40px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(stateLine, W - pad, pad + 34);
+    ctx.textAlign = 'left';
+    HELP_KEYS.forEach((row, i) => {
+      if (!row) return;
+      const y = pad + 130 + rowH * (i + 0.5);
+      const [key, text] = row;
+      ctx.font = '700 46px system-ui, sans-serif';
+      const kw = Math.max(90, ctx.measureText(key).width + 40);
+      ctx.fillStyle = '#2b4d63';
+      ctx.beginPath(); ctx.roundRect(pad, y - 32, kw, 64, 12); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+      ctx.fillText(key, pad + kw / 2, y + 2);
+      ctx.textAlign = 'left'; ctx.fillStyle = '#d8ecf8'; ctx.font = '500 46px system-ui, sans-serif';
+      ctx.fillText(text, pad + 230, y + 2);
+    });
+    texture.needsUpdate = true;
+  }
+
+  return {
+    get visible() { return mesh.visible; },
+    toggle() { mesh.visible = !mesh.visible; if (mesh.visible) refreshHelp(); },
+    draw,
+    // Sized to 80% of the eye's view, fitted, at a fixed distance.
+    update(fovDeg, aspect) {
+      if (!mesh.visible) return;
+      const viewH = 2 * DIST * Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2) * 0.8;
+      const viewW = viewH * aspect;
+      const a = canvas.width / canvas.height;
+      let h = viewH, w = h * a;
+      if (w > viewW) { w = viewW; h = w / a; }
+      mesh.scale.set(w, h, 1);
+      mesh.position.set(0, 0, -DIST);
+    },
+  };
+}
+
+/** Redraws the legend's status line (display mode, image view, lock). */
+function refreshHelp() {
+  if (!help.visible) return;
+  const view = { screen: 'screen', room: 'panel', view: 'fill' }[settings.galleryView];
+  help.draw(`${settings.mode === 'auto' ? 'auto' : { mono: '2D', half: 'half SBS', full: 'full SBS' }[settings.mode]}` +
+    `  ·  view: ${view}${settings.lockToScreen && settings.galleryView === 'screen' ? ' (locked)' : ''}`);
 }

@@ -119,10 +119,15 @@ export class StereoGallery extends EventTarget {
     this.folders = [];
     this.current = null;       // { folder, index }
     this.layoutOverride = '';  // '' = from file name
-    this.viewMode = 'room';    // 'room' | 'view'
+    // 'screen': each eye's image exactly fills its half of the window when shown
+    //           or recentered, then stays put in the room (turning shows black)
+    // 'room':   a panel of a chosen size in the room
+    // 'view':   fitted into the view and following the head
+    this.viewMode = 'screen';
+    this.lockToScreen = false; // screen view: pinned to the display instead of the room
     this.widthM = 2.0;         // panel width in the room
     this.distanceM = 2.5;
-    this.fill = 0.95;          // 'view' mode: fraction of the eye's view to fill
+    this.fill = 0.85;          // 'view' mode: fraction of the eye's view to fill
 
     this.root = new THREE.Group();
     this.root.visible = false;
@@ -253,7 +258,8 @@ export class StereoGallery extends EventTarget {
       if (token !== this._loadToken) { textures.forEach((t) => t.dispose()); return; } // superseded
       const wasHidden = !this.root.visible;
       this._setTextures(item, textures);
-      if (wasHidden || !this._placed) this.placeInFront(); // appear where you are looking
+      if (wasHidden || !this._placed) this.placeAhead(); // appear straight ahead
+      if (this.viewMode === 'screen') this._snapPending = true; // fill the halves again
       this.root.visible = true;
       this._changed();
     } catch (err) {
@@ -299,6 +305,9 @@ export class StereoGallery extends EventTarget {
     if (mode === 'room') {
       this.scene.attach(this.root);
       this.placeInFront();
+    } else if (mode === 'screen') {
+      this.scene.attach(this.root);
+      this._snapPending = true;
     } else {
       this.head.add(this.root);
       this.root.position.set(0, 0, 0);
@@ -308,8 +317,25 @@ export class StereoGallery extends EventTarget {
     this._changed();
   }
 
+  /**
+   * Room mode: puts the image straight ahead at eye height (the direction that
+   * recentering makes "ahead"), facing you. Call it after recentering.
+   */
+  placeAhead() {
+    if (this.viewMode === 'screen') { this._snapPending = true; return; } // next frame, after the new pose
+    if (this.viewMode !== 'room') return;
+    if (this.root.parent !== this.scene) this.scene.attach(this.root);
+    const headPos = new THREE.Vector3();
+    this.head.getWorldPosition(headPos);
+    this.root.position.set(headPos.x, headPos.y, headPos.z - this.distanceM);
+    this.root.lookAt(headPos);
+    this._placed = true;
+    this._layout();
+  }
+
   /** Room mode: puts the image straight along the current gaze, facing you. */
   placeInFront() {
+    if (this.viewMode === 'screen') { this._snapPending = true; return; }
     if (this.viewMode !== 'room') return;
     if (this.root.parent !== this.scene) this.scene.attach(this.root);
     const headPos = new THREE.Vector3();
@@ -335,9 +361,46 @@ export class StereoGallery extends EventTarget {
 
   /** Call every frame with the eye cameras' vertical FOV (deg) and aspect (view mode sizing). */
   update(fovDeg, eyeAspect) {
+    const resized = fovDeg !== this._fov || eyeAspect !== this._viewAspect;
     this._fov = fovDeg;
     this._viewAspect = eyeAspect;
-    if (this.viewMode === 'view' && this.root.visible) this._layout();
+    if (this.viewMode === 'screen') {
+      if (resized) this._snapPending = true;
+      if (this._snapPending && this.root.visible) this._snapToView();
+    } else if (this.viewMode === 'view' && this.root.visible) this._layout();
+  }
+
+  /** Screen view: true keeps the image fixed on the display (no panning with the head). */
+  setLockToScreen(locked) {
+    this.lockToScreen = !!locked;
+    if (this.viewMode === 'screen') this._snapPending = true;
+    this._changed();
+  }
+
+  /** True while the eye cameras should have no IPD offset (images map 1:1 onto the halves). */
+  get flatEyes() { return this.active && this.viewMode === 'screen'; }
+
+  /**
+   * Screen mode: pins the image in the room exactly where the head looks now
+   * (including pitch and roll), sized to fill each eye's view edge to edge.
+   */
+  _snapToView() {
+    this._snapPending = false;
+    if (this.lockToScreen) {
+      // Locked: ride on the head, so head motion never moves the image.
+      if (this.root.parent !== this.head) this.head.add(this.root);
+      this.root.position.set(0, 0, 0);
+      this.root.quaternion.identity();
+      this._placed = true;
+      this._layout();
+      return;
+    }
+    if (this.root.parent !== this.scene) this.scene.attach(this.root);
+    this.head.updateWorldMatrix(true, false);
+    this.head.getWorldPosition(this.root.position);
+    this.head.getWorldQuaternion(this.root.quaternion);
+    this._placed = true;
+    this._layout();
   }
 
   /** Text describing the current image. */
@@ -395,11 +458,12 @@ export class StereoGallery extends EventTarget {
 
   _layout() {
     let w, h, z = 0;
-    if (this.viewMode === 'view') {
+    if (this.viewMode === 'view' || this.viewMode === 'screen') {
       // Fill the eye's view (fitted, keeping the image's aspect) at a fixed depth.
       const d = this.distanceM;
       const fov = THREE.MathUtils.degToRad(this._fov || 26);
-      const viewH = 2 * d * Math.tan(fov / 2) * this.fill;
+      const fill = this.viewMode === 'screen' ? 1 : this.fill;
+      const viewH = 2 * d * Math.tan(fov / 2) * fill;
       const viewW = viewH * (this._viewAspect || 16 / 9);
       h = viewH; w = h * this._eyeAspect;
       if (w > viewW) { w = viewW; h = w / this._eyeAspect; }
