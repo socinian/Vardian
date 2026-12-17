@@ -58,7 +58,7 @@ On startup:
 - **Reason for Handoff:** End of a work batch; nothing in progress.
 - **Current Uncommitted Changes:** None. DepthTether Desk is committed (`88cb4c9`), and so is T-002 (the commit after it). Neither is pushed: push to `upstream` (simignite/Vardian) only when the user asks; `origin` refuses pushes.
 - **Build / Test Status:** `DepthTether` and `DepthTetherDesk` build cleanly in Release | x64. Desk's newest features (compact mode with push-aside, Ctrl+Alt+N layout cycling, Reset everything recentering) were verified with `--snapshot` (`--compact`, `--look`, `--gap`) but **not yet tried in the glasses**.
-- **Immediate Next Step:** Ask the user how compact mode, push-aside and layout cycling feel in the glasses, then pick up T-001.- **Gotchas / Constraints:**
+- **Immediate Next Step:** Ask the user how compact mode, push-aside, layout cycling and Smooth text feel in the glasses. Then T-004 (gaze dwell and look-away delay).- **Gotchas / Constraints:**
   - Rokid Max / Max 2 hardware tests require physical glasses connected over USB + DisplayPort; use `DepthTetherDesk --preview` or `--snapshot` when testing without hardware.
   - Do not overwrite user's uncommitted `DepthTetherDesk/` work; inspect `git status` before making commits.
   - Commit or push only when the user asks.
@@ -70,7 +70,7 @@ On startup:
 
 ## Task Queue (For Available LLM)
 
-### `[ ]` T-001 — Review & prioritize 3DoF virtual monitor best-practices experiments
+### `[x]` T-001 — Review & prioritize 3DoF virtual monitor best-practices experiments
 - **Priority:** P2
 - **Added By:** User / Gemini (2026-12-16)
 - **Target Area:** `docs/3dof-virtual-monitors-best-practices.md`, `DepthTetherDesk/`
@@ -80,6 +80,7 @@ On startup:
   - Selected experiments are broken down into concrete sub-tasks in this queue (or implemented behind a toggle/setting).
   - Any code changes build cleanly with `msbuild DepthTetherDesk\DepthTetherDesk.vcxproj /p:Configuration=Release /p:Platform=x64` and are visually verified via `--snapshot`.
 - **Notes:** Hardware ergonomic evaluation requires the user with Rokid Max / Max 2 glasses.
+- **Result (Claude Opus 5.5, 2026-12-17):** Reviewed E-01…E-13 against the code. Facts that shaped the choice: captured-window textures have **one mip level** (`WindowCapture.cpp`, `MipLevels = 1`) though the sampler is already 8x anisotropic, so compact mode's ~40% shrink aliases; Desk applies **no pose filtering** (fused pose + `prediction_ms` only; the "partial" in E-02 refers to the tray app); gaze zoom ends the **instant** gaze leaves a window (no look-away delay). First batch = T-003…T-006 (each verifiable without wearing the glasses), then one worn session T-007. Deferred: E-01 curved panels (Desk keeps windows ≤36° wide, where a flat panel's edges are only ~5% farther than its centre; revisit for ultrawide), E-03 smooth follow, E-07 sideview (compact mode covers much of it), E-13 named layouts (Ctrl+Alt+N already cycles mode presets; saved arrangements later). Rejected: E-11 dark backdrop — the Rokid display is additive, so it can only add light; a "dark" plate is transparent and a grey one lowers contrast.
 
 ### `[x]` T-002 — Use image-based icons on next compile for DepthTether and DepthTether Desk
 - **Priority:** P1
@@ -96,6 +97,54 @@ On startup:
 - **Result (Claude Opus 5.5, 2026-12-17):** DepthTether already embedded `DepthTether.ico` (16–256 px, built from `images/DepthTetherIcon*.png` in commit `0618c1e`) and loaded it at exact sizes for its windows and tray, so it needed no change. The `icon1.ico`/`icon2.ico`/`ico0000*.ico` resources are off-screen-cursor arrows drawn in the view, not app icons, and stay as they are. DepthTetherDesk now has `DepthTetherDesk.rc` + `DeskResource.h` embedding the same `..\DepthTether.ico`, and its control and output windows load it at the exact small/large sizes. Verified: both projects build; the icon Explorer shows for each exe is the glasses icon; Desk's window class icons are set, not the Windows default.
 - **Notes:** Existing icon assets are in `images/` (`DepthTetherIcon.png`, `DepthTetherIcon16.png`, `DepthTetherIcon20.png`, `DepthTetherIcon32.png`, `DepthTetherIcon64.png`, `DepthTetherLogo.png`) and root `.ico` files (`DepthTether.ico`, `small.ico`, etc.). Verify whether `DepthTether.ico` needs regenerating from `images/DepthTetherIcon*.png` and add a `.rc` / icon resource to `DepthTetherDesk`.
 
+### `[x]` T-003 — Mipmaps for captured windows (E-09)
+- **Priority:** P1
+- **Added By:** Claude Opus 5.5 (2026-12-17), from T-001
+- **Target Area:** `DepthTetherDesk/WindowCapture.cpp` (texture creation ~line 167, copy ~line 181), `DeskRenderer.cpp` sampler
+- **Description:** Compact mode draws windows at ~40% of their normal angular size and distant/angled windows are minified too, but the copied texture has one mip level, so small text shimmers when the head moves. Create the copy with a full mip chain (`MipLevels = 0`, `D3D11_RESOURCE_MISC_GENERATE_MIPS`, bind `SHADER_RESOURCE | RENDER_TARGET`) and call `GenerateMips` on its SRV after each new frame is copied. Keep the 8x anisotropic sampler (it already samples mips). Add a setting `mipmaps` (default on) so A/B is possible.
+- **Done When / Verification:**
+  - Builds in Release | x64.
+  - `--snapshot … --windows 6 --compact` with mipmaps on vs. off: text in the shrunk windows is smoother (less stair-stepping, no moiré) when the two PNGs are compared at 200% zoom; full-size windows at 1:1 look identical.
+  - Frame time with 6 live windows stays within 1 ms of before (log it).
+- **Notes:** Only regenerate mips for windows that received a new frame.
+- **Result (Claude Opus 5.5, 2026-12-17):** Captured textures now always have a full mip chain (`GENERATE_MIPS`, SRV + RT bind) with two views: all levels, or the top level only. The setting `mipmaps` (checkbox **Smooth text**, default on) picks the view, so toggling is instant. Mips are regenerated only when a window delivers a new frame, or for all windows when the setting is turned on. Verified: builds; `--snapshot … --compact --bench 200` saves `-nomips` from the same frames: without mips the ~5x-shrunk text breaks into sparse broken glyphs (aliasing), with mips it is evenly smoothed. Worst case (6 windows of up to 2560x1392, all regenerating every frame): **0.13 → 0.54 ms/frame** (this PC's GPU, GPU-synced). Finding: a 2560 px window at its normal 33° is drawn at ~1380 px, so it is minified ~1.85x and mips apply there too (0.7% of pixels differ, at text edges); a window at 1:1 or larger samples level 0 and is unchanged. Whether normal-size text looks softer with mips — and whether a LOD bias of −0.5 is better — is added to T-007.
+
+### `[ ]` T-004 — Gaze zoom: adjustable dwell and look-away delay (E-06)
+- **Priority:** P1
+- **Added By:** Claude Opus 5.5 (2026-12-17), from T-001
+- **Target Area:** `DepthTetherDesk/DeskApp.cpp` (`Frame()`, dwell logic ~line 1771), `DeskLayout.h/.cpp` (settings load/save)
+- **Description:** Gaze zoom starts after `kGazeZoomMs` (250 ms) but ends the moment gaze leaves the window. A zoomed window is larger than its gaze box was, and push-aside moves neighbours, so a glance across an edge can make it flicker. Add a look-away delay (`gaze_release_ms`, default 300) before un-zooming, and make the dwell a setting (`gaze_dwell_ms`, default 250). Hit-test the zoomed window at its zoomed size, so looking anywhere on it keeps it zoomed. Show both as small edit boxes next to the gaze-zoom checkbox.
+- **Done When / Verification:**
+  - Builds; values load/save in `desk.txt` (round-trip test with a backed-up `desk.txt`).
+  - Add a test flag `--gaze-path "yaw,pitch,ms;…"` that feeds a scripted head path to the frame loop in snapshot mode and logs zoom start/end times; show that a 150 ms glance off the edge does not un-zoom with release 300 ms, and does with release 0.
+- **Notes:** Leave the tuning (150/250/400 dwell; 150/300 release) to T-007.
+
+### `[ ]` T-005 — One Euro filter on the head pose, with a jitter meter (E-02)
+- **Priority:** P2
+- **Added By:** Claude Opus 5.5 (2026-12-17), from T-001
+- **Target Area:** `DepthTetherDesk/DeskApp.cpp` (`ReadPose()`), new `DeskFilter.h`, settings
+- **Description:** Desk uses the fused pose directly. Add a One Euro filter (Casiez et al. 2012) on yaw/pitch/roll (handle yaw wrap) applied after prediction, behind a setting `pose_filter` = `off` | `euro` with `euro_min_cutoff` (Hz, default 1.0) and `euro_beta` (default 0.05). Add `--measure-jitter SECONDS`: with the glasses resting still on the desk, log the RMS and peak frame-to-frame angular change of the final pose, filter off vs. on.
+- **Done When / Verification:**
+  - Builds; with glasses connected and resting still, `--measure-jitter 10` shows lower RMS jitter with `euro` than `off` (record both numbers in the task).
+  - Lag check: in the same run, a synthetic 90°/s step fed through the filter (unit-test style, no hardware) settles within 30 ms of the unfiltered pose.
+- **Notes:** Perceived feel (shimmer vs. swim on 45° turns) is judged in T-007. Needs the glasses connected but not worn.
+
+### `[ ]` T-006 — Crop title bars and borders (E-10)
+- **Priority:** P2
+- **Added By:** Claude Opus 5.5 (2026-12-17), from T-001
+- **Target Area:** `DepthTetherDesk/WindowCapture.cpp`, `DeskApp.cpp` (`MakeQuads`, panel UVs), `DeskLayout.h` (per-panel `crop`), control window
+- **Description:** In compact mode a 13° box spends a large share on title bar and frame. Add a per-window "Crop to content" option (default off; a global default checkbox too) that shows only the client area: compute it from `GetClientRect` + `ClientToScreen` relative to `DWMWA_EXTENDED_FRAME_BOUNDS`, and draw that UV sub-rectangle at the matching aspect. Save it per panel in `desk.txt` (backward-compatible extra field). Gaze/hit-test and Input View slide must use the cropped size.
+- **Done When / Verification:**
+  - Builds; `--snapshot … --windows 6 --crop` shows File Explorer and Notepad-style windows without title bars, and Chrome/Electron windows (which draw their own title bars) are unchanged in size apart from the frame.
+  - `desk.txt` written by the old build still loads.
+
+### `[ ]` T-007 — Worn test session: tuning batch (E-04, E-06, E-12, E-08)
+- **Priority:** P2
+- **Added By:** Claude Opus 5.5 (2026-12-17), from T-001
+- **Target Area:** user session with Rokid Max / Max 2; results in `docs/experiments/2026-12-<day>.md`
+- **Description:** After T-003…T-005 land, one session following section 4 of `docs/3dof-virtual-monitors-best-practices.md` (fixed lighting, cable clipped, OS scale fixed, standard content: code editor, web page, terminal). 5-minute A/B blocks: Smooth text (mipmaps) on/off, in compact mode and on normal-size wide windows, noting shimmer vs. softness (E-09; if softness bothers, try a mip LOD bias of −0.5); pose filter off/euro and `prediction_ms` 0/15/25/35/45 (E-02, E-04); gaze dwell 150/250/400 and release 150/300 (E-06); Input View slide as is (E-12). Then a 30-minute compact-mode work block in 2D mono, and if time allows 30 minutes in Full SBS at 3 m (E-08).
+- **Done When / Verification:** Results logged in the dated file and in section 3's status column; winning values become the defaults in a follow-up task.
+- **Notes:** Blocked on the user wearing the glasses — mark `[!]` until scheduled.
 <!--
 ### Template for Adding New Tasks
 
@@ -117,4 +166,6 @@ On startup:
 | Date | From LLM | To LLM | Summary |
 | --- | --- | --- | --- |
 | 2026-12-16 | Gemini | Any available | Initialized `HANDOFF.md` protocol, workspace snapshot, and starter task `T-001`. |
+| 2026-12-17 | Claude Opus 5.5 | Any available | T-003 done: mipmaps for captured windows (Smooth text, default on), +0.4 ms worst case; uncommitted. |
+| 2026-12-17 | Claude Opus 5.5 | Any available | T-001 planned: added T-003 mipmaps, T-004 gaze dwell/release, T-005 One Euro filter, T-006 crop, T-007 worn session; E-11 rejected, E-01/03/07/13 deferred. |
 | 2026-12-17 | Claude Opus 5.5 | Any available | Committed DepthTether Desk (compact mode, push-aside, layout cycling, reset), finished T-002 (Desk icon). Next: user feedback from the glasses, then T-001. |

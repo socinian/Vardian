@@ -147,7 +147,13 @@ bool WindowCapture::Update(ID3D11DeviceContext* context)
         while (auto frame = pool_.TryGetNextFrame()) {
             newest = frame;
         }
-        if (!newest) return false;
+        if (!newest) {
+            if (s_mipmaps && mipsStale_ && srv_) {
+                context->GenerateMips(srv_.get());
+                mipsStale_ = false;
+            }
+            return false;
+        }
 
         const SizeInt32 size = newest.ContentSize();
         com_ptr<ID3D11Texture2D> surface;
@@ -164,22 +170,35 @@ bool WindowCapture::Update(ID3D11DeviceContext* context)
             D3D11_TEXTURE2D_DESC desc{};
             desc.Width = w;
             desc.Height = h;
-            desc.MipLevels = 1;
+            desc.MipLevels = 0; // the full chain, down to 1x1
             desc.ArraySize = 1;
             desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
             desc.SampleDesc.Count = 1;
             desc.Usage = D3D11_USAGE_DEFAULT;
-            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; // GenerateMips needs both
+            desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
             texture_ = nullptr;
             srv_ = nullptr;
+            srvTop_ = nullptr;
             check_hresult(device_->CreateTexture2D(&desc, nullptr, texture_.put()));
             check_hresult(device_->CreateShaderResourceView(texture_.get(), nullptr, srv_.put()));
+            D3D11_SHADER_RESOURCE_VIEW_DESC top{};
+            top.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            top.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+            top.Texture2D.MostDetailedMip = 0;
+            top.Texture2D.MipLevels = 1;
+            check_hresult(device_->CreateShaderResourceView(texture_.get(), &top, srvTop_.put()));
             width_ = w;
             height_ = h;
         }
         D3D11_BOX box{ 0, 0, 0, static_cast<UINT>(w), static_cast<UINT>(h), 1 };
         context->CopySubresourceRegion(texture_.get(), 0, 0, 0, 0, surface.get(), 0, &box);
         changed = true;
+        mipsStale_ = true;
+        if (s_mipmaps) {
+            context->GenerateMips(srv_.get());
+            mipsStale_ = false;
+        }
 
         // The window was resized: resize the pool so later frames fit.
         if (size.Width != poolSize_.Width || size.Height != poolSize_.Height) {

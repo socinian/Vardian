@@ -39,7 +39,7 @@ enum : int {
     CTL_MODE, CTL_FOCAL, CTL_IPD, CTL_PREDICTION, CTL_DEFAULT_DISTANCE, CTL_OUTLINE,
     CTL_STATUS, CTL_SELECTED,
     CTL_GAP_YAW, CTL_GAP_PITCH, CTL_GAP_WIDTH, CTL_GAP_HEIGHT, CTL_GAP_DISTANCE, CTL_GAP_ALWAYS, CTL_GAP_SETUP, CTL_INPUT,
-    CTL_TUTORIAL, CTL_TEACHER, CTL_PLACE_CAMERA, CTL_CAMERA_ONLY, CTL_CAMERA_SIZE, CTL_GAZE_ZOOM, CTL_CROSS_DISTANCE, CTL_COMPACT, CTL_RESET,
+    CTL_TUTORIAL, CTL_TEACHER, CTL_PLACE_CAMERA, CTL_CAMERA_ONLY, CTL_CAMERA_SIZE, CTL_GAZE_ZOOM, CTL_CROSS_DISTANCE, CTL_COMPACT, CTL_RESET, CTL_MIPMAPS,
 };
 
 enum : int {
@@ -134,7 +134,7 @@ struct App {
     Panel* dwellPanel = nullptr;     // gaze zoom: the window you've been looking at, since when
     ULONGLONG dwellSince = 0;
     ULONGLONG layoutCardUntil = 0;   // choosing a layout: show its card, pause gaze zoom
-    int layoutIndex = 0;    HWND gazeZoomCheck = nullptr, crossDistanceEdit = nullptr, compactButton = nullptr;
+    int layoutIndex = 0;    HWND gazeZoomCheck = nullptr, crossDistanceEdit = nullptr, compactButton = nullptr, mipmapsCheck = nullptr;
     ULONGLONG tutorialGazeSince = 0;
     TextCard card, cameraLabel;
     HWND tutorialButton = nullptr, teacherButton = nullptr, cameraOnlyCheck = nullptr, cameraSizeBar = nullptr, cameraSizeValue = nullptr;
@@ -510,11 +510,12 @@ void CreateControls()
     g.sizeBar = MakeSlider(L"Size", y, CTL_SIZE, 20, 300, &g.sizeValue); y += 40;
 
     MakeControl(L"STATIC", L"Display", 0, 16, y + 4, 60, 20, -1);
-    g.modeCombo = MakeControl(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 76, y, 200, 200, CTL_MODE);
+    g.modeCombo = MakeControl(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 76, y, 176, 200, CTL_MODE);
     for (const wchar_t* item : { L"Auto (by display shape)", L"2D", L"Full SBS 3D (3840x1080)", L"Half SBS 3D (1920x1080)" }) {
         SendMessageW(g.modeCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
     }
-    g.outlineCheck = MakeControl(L"BUTTON", L"Outline the window I look at", BS_AUTOCHECKBOX | WS_TABSTOP, 290, y + 2, 240, 22, CTL_OUTLINE);
+    g.outlineCheck = MakeControl(L"BUTTON", L"Outline what I look at", BS_AUTOCHECKBOX | WS_TABSTOP, 262, y + 2, 168, 22, CTL_OUTLINE);
+    g.mipmapsCheck = MakeControl(L"BUTTON", L"Smooth text", BS_AUTOCHECKBOX | WS_TABSTOP, 434, y + 2, 104, 22, CTL_MIPMAPS);
     y += 32;
     g.gazeZoomCheck = MakeControl(L"BUTTON", L"Zoom the window I look at for a moment", BS_AUTOCHECKBOX | WS_TABSTOP, 16, y + 2, 290, 22, CTL_GAZE_ZOOM);
     MakeControl(L"STATIC", L"Green + at m", 0, 340, y + 4, 90, 20, -1);
@@ -571,6 +572,7 @@ void SyncAllControls()
     const int modeIndex = g.settings.mode == L"mono" ? 1 : g.settings.mode == L"full" ? 2 : g.settings.mode == L"half" ? 3 : 0;
     SendMessageW(g.modeCombo, CB_SETCURSEL, modeIndex, 0);
     Button_SetCheck(g.outlineCheck, g.settings.gazeOutline ? BST_CHECKED : BST_UNCHECKED);
+    Button_SetCheck(g.mipmapsCheck, g.settings.mipmaps ? BST_CHECKED : BST_UNCHECKED);
     Button_SetCheck(g.gazeZoomCheck, g.settings.gazeZoom ? BST_CHECKED : BST_UNCHECKED);
     SetEditNumber(g.crossDistanceEdit, g.settings.crossDistanceM, L"%.2f");
     SetEditNumber(g.focalEdit, g.settings.focalPx, L"%.0f");
@@ -699,6 +701,12 @@ void ReadSettingsFromControls(int id)
         break;
     }
     case CTL_OUTLINE: g.settings.gazeOutline = Button_GetCheck(g.outlineCheck) == BST_CHECKED; g.dirty = true; break;
+    case CTL_MIPMAPS:
+        g.settings.mipmaps = Button_GetCheck(g.mipmapsCheck) == BST_CHECKED;
+        g.dirty = true;
+        // Turned on: rebuild every window's small copies now, not at its next frame.
+        if (g.settings.mipmaps) for (auto& p : g.panels) if (p->capture) p->capture->MarkStale();
+        break;
     }
 }
 
@@ -1257,6 +1265,7 @@ LRESULT CALLBACK ControlProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             if (code == CBN_SELCHANGE) ReadSettingsFromControls(id);
             break;
         case CTL_OUTLINE:
+        case CTL_MIPMAPS:
             ReadSettingsFromControls(id);
             break;
         case CTL_INPUT:
@@ -1706,6 +1715,7 @@ void UpdatePanels(float dt)
                 StopCapture(p);
                 FillList();
             } else {
+                WindowCapture::SetMipmaps(g.settings.mipmaps);
                 p.capture->Update(g.renderer.context());
                 if (p.capture->hasFrame()) {
                     p.pixelW = p.capture->width();
@@ -1827,6 +1837,7 @@ int Snapshot(const std::vector<std::wstring>& args)
     std::wstring path;
     int width = 1920, height = 1080, windows = 3;
     float yaw = 0, pitch = 0;
+    int bench = 0; // --bench N: time N frames, mipmaps on and off, every window updating every frame
     bool arrange = false, slide = false, look = false; // look: the window in view is gaze-zoomed
     std::wstring gapArg; // --gap YAW,PITCH,WIDTH,HEIGHT: set after placing, as if you changed it
     for (size_t i = 0; i < args.size(); i++) {
@@ -1850,6 +1861,8 @@ int Snapshot(const std::vector<std::wstring>& args)
         else if (a == L"--camera-only") g.settings.cameraGapOnly = true;
         else if (a == L"--compact") g.settings.compact = true;
         else if (a == L"--look") look = true;
+        else if (a == L"--no-mipmaps") g.settings.mipmaps = false;
+        else if (a == L"--bench" && more) bench = std::max(1, _wtoi(args[++i].c_str()));
         else if (a == L"--gap" && more) gapArg = args[++i];
         else if (a == L"--placing-camera") g.teacher = g.placingCamera = true;
     }
@@ -1907,11 +1920,47 @@ int Snapshot(const std::vector<std::wstring>& args)
         StartSlide(g.panels.front().get());
         g.slideStart = GetTickCount64() - static_cast<ULONGLONG>(kSlideSeconds * 500);
     }
+    WindowCapture::SetMipmaps(g.settings.mipmaps);
+    for (auto& p : g.panels) if (p->capture) { p->capture->MarkStale(); p->capture->Update(g.renderer.context()); }
+    std::wstring benchText;
+    if (bench > 0) {
+        // Worst case: every window sends a new frame every frame. GPU-synced, no vsync.
+        ID3D11DeviceContext* ctx = g.renderer.context();
+        D3D11_QUERY_DESC qd{ D3D11_QUERY_EVENT, 0 };
+        winrt::com_ptr<ID3D11Query> done;
+        winrt::check_hresult(g.renderer.device()->CreateQuery(&qd, done.put()));
+        const auto eyes = MakeEyes(width, height, forward, up);
+        LARGE_INTEGER freq, t0, t1;
+        QueryPerformanceFrequency(&freq);
+        for (int pass = 0; pass < 2; pass++) {
+            const bool mips = pass == 1;
+            WindowCapture::SetMipmaps(mips);
+            for (int i = -10; i < bench; i++) { // 10 warm-up frames
+                if (i == 0) QueryPerformanceCounter(&t0);
+                for (auto& p : g.panels) if (p->capture) { p->capture->MarkStale(); p->capture->Update(ctx); }
+                g.renderer.Draw(eyes, MakeQuads(forward, up));
+                ctx->End(done.get());
+                while (ctx->GetData(done.get(), nullptr, 0, 0) == S_FALSE) {}
+            }
+            QueryPerformanceCounter(&t1);
+            const double ms = 1000.0 * (t1.QuadPart - t0.QuadPart) / freq.QuadPart / bench;
+            benchText += Format(L"bench mipmaps %s: %.3f ms/frame over %d frames\n", mips ? L"on " : L"off", ms, bench);
+        }
+        // The same frames without mipmaps, for a side-by-side comparison.
+        WindowCapture::SetMipmaps(!g.settings.mipmaps);
+        g.renderer.Draw(eyes, MakeQuads(forward, up));
+        std::wstring other = path;
+        other.insert(other.size() - (other.size() >= 4 && _wcsicmp(other.c_str() + other.size() - 4, L".png") == 0 ? 4 : 0),
+                     g.settings.mipmaps ? L"-nomips" : L"-mips");
+        g.renderer.SavePng(other);
+        WindowCapture::SetMipmaps(g.settings.mipmaps);
+    }
     g.renderer.Draw(MakeEyes(width, height, forward, up), MakeQuads(forward, up));
     const bool saved = g.renderer.SavePng(path);
     if (log) {
         fwprintf(log, L"mode %s, %dx%d, saved %d %s\n", ResolveMode(width, height).c_str(), width, height, saved, g.renderer.error().c_str());
         fwprintf(log, L"tracking %d, looking at: %s\n", RokidTracking_IsRunning(), g.gazed ? g.gazed->title.c_str() : L"(none)");
+        fwprintf(log, L"mipmaps %d\n%s", g.settings.mipmaps ? 1 : 0, benchText.c_str());
         fwprintf(log, L"gap yaw %.1f pitch %.1f %.1fx%.1f deg at %.2f m, input view %d, sliding %s to yaw %.1f pitch %.1f %.1fx%.1f deg\n",
                  g.settings.gapYawDeg, g.settings.gapPitchDeg, g.settings.gapWidthDeg, g.settings.gapHeightDeg, g.settings.gapDistanceM,
                  g.inputView, g.sliding ? g.sliding->title.c_str() : L"(none)", g.slideYaw, g.slidePitch, g.slideWidthDeg, g.slideHeightDeg);

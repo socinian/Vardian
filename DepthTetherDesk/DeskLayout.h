@@ -63,6 +63,7 @@ struct DeskSettings {
     float predictionMs = 30.0f;
     float distanceM = kRefDistanceM; // for new and auto-arranged panels
     bool gazeOutline = true;
+    bool mipmaps = true;         // smooth text in windows drawn smaller than 1:1 (T-003 / E-09)
 
     // Monitor gap: where you see your real monitor through the glasses, as an
     // angular rectangle in the room. Nothing is drawn there in Input View (or

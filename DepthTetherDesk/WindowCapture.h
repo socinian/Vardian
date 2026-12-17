@@ -45,7 +45,14 @@ public:
     bool hasFrame() const { return srv_ != nullptr; }
     int width() const { return width_; }
     int height() const { return height_; }
-    ID3D11ShaderResourceView* srv() const { return srv_.get(); }
+    // With mipmaps on, the view samples the whole mip chain, so windows drawn
+    // smaller than 1:1 (compact mode, far away) stay smooth instead of shimmering.
+    ID3D11ShaderResourceView* srv() const { return s_mipmaps ? srv_.get() : srvTop_.get(); }
+    // Rebuild the mip chain at the next Update even without a new frame (benchmark).
+    void MarkStale() { mipsStale_ = true; }
+
+    static void SetMipmaps(bool on) { s_mipmaps = on; }
+    static bool Mipmaps() { return s_mipmaps; }
     const std::wstring& error() const { return error_; }
 
     // Windows 11: hide the yellow "being captured" border (asks once).
@@ -60,7 +67,10 @@ private:
     winrt::Windows::Graphics::Capture::GraphicsCaptureSession session_{ nullptr };
     winrt::event_token closedToken_{};
     winrt::com_ptr<ID3D11Texture2D> texture_;
-    winrt::com_ptr<ID3D11ShaderResourceView> srv_;
+    winrt::com_ptr<ID3D11ShaderResourceView> srv_;     // the whole mip chain
+    winrt::com_ptr<ID3D11ShaderResourceView> srvTop_;  // the full-size level only (mipmaps off)
+    bool mipsStale_ = false;
+    static inline bool s_mipmaps = true;
     winrt::Windows::Graphics::SizeInt32 poolSize_{ 0, 0 };
     int width_ = 0, height_ = 0;
     bool started_ = false;

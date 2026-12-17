@@ -380,6 +380,7 @@ bool LoadDesk(const std::wstring& path, DeskSettings& settings, PanelList& panel
             else if (key == "prediction_ms") settings.predictionMs = std::clamp(ToFloat(value, settings.predictionMs), 0.0f, 100.0f);
             else if (key == "distance_m") settings.distanceM = std::clamp(ToFloat(value, settings.distanceM), kMinDistanceM, kMaxDistanceM);
             else if (key == "gaze_outline") settings.gazeOutline = value != "0";
+            else if (key == "mipmaps") settings.mipmaps = value != "0";
             else if (key == "gap_yaw") settings.gapYawDeg = std::clamp(ToFloat(value, settings.gapYawDeg), -120.0f, 120.0f);
             else if (key == "gap_pitch") settings.gapPitchDeg = std::clamp(ToFloat(value, settings.gapPitchDeg), -70.0f, 50.0f);
             else if (key == "gap_width") settings.gapWidthDeg = std::clamp(ToFloat(value, settings.gapWidthDeg), 5.0f, 140.0f);
@@ -425,6 +426,7 @@ bool SaveDesk(const std::wstring& path, const DeskSettings& settings, const Pane
     put("prediction_ms", settings.predictionMs);
     put("distance_m", settings.distanceM);
     file << "setting\tgaze_outline\t" << (settings.gazeOutline ? 1 : 0) << '\n';
+    file << "setting\tmipmaps\t" << (settings.mipmaps ? 1 : 0) << '\n';
     put("gap_yaw", settings.gapYawDeg);
     put("gap_pitch", settings.gapPitchDeg);
     put("gap_width", settings.gapWidthDeg);
