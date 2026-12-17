@@ -395,6 +395,9 @@ bool LoadDesk(const std::wstring& path, DeskSettings& settings, PanelList& panel
             else if (key == "tutorial_seen") settings.tutorialSeen = value != "0";
             else if (key == "gaze_zoom") settings.gazeZoom = value != "0";
             else if (key == "compact") settings.compact = value != "0";
+            else if (key == "pose_filter") settings.poseFilter = value == "euro";
+            else if (key == "euro_min_cutoff") settings.euroMinCutoffHz = std::clamp(ToFloat(value, settings.euroMinCutoffHz), 0.01f, 30.0f);
+            else if (key == "euro_beta") settings.euroBeta = std::clamp(ToFloat(value, settings.euroBeta), 0.0f, 10.0f);
             else if (key == "gaze_dwell_ms") settings.gazeDwellMs = std::clamp(ToFloat(value, settings.gazeDwellMs), 0.0f, 3000.0f);
             else if (key == "gaze_release_ms") settings.gazeReleaseMs = std::clamp(ToFloat(value, settings.gazeReleaseMs), 0.0f, 3000.0f);
             else if (key == "cross_distance_m") settings.crossDistanceM = std::clamp(ToFloat(value, settings.crossDistanceM), 0.3f, 5.0f);
@@ -443,6 +446,9 @@ bool SaveDesk(const std::wstring& path, const DeskSettings& settings, const Pane
     file << "setting\ttutorial_seen\t" << (settings.tutorialSeen ? 1 : 0) << '\n';
     file << "setting\tgaze_zoom\t" << (settings.gazeZoom ? 1 : 0) << '\n';
     file << "setting\tcompact\t" << (settings.compact ? 1 : 0) << '\n';
+    file << "setting\tpose_filter\t" << (settings.poseFilter ? "euro" : "off") << '\n';
+    put("euro_min_cutoff", settings.euroMinCutoffHz);
+    put("euro_beta", settings.euroBeta);
     put("gaze_dwell_ms", settings.gazeDwellMs);
     put("gaze_release_ms", settings.gazeReleaseMs);
     put("cross_distance_m", settings.crossDistanceM);

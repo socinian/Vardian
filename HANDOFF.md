@@ -58,7 +58,7 @@ On startup:
 - **Reason for Handoff:** End of a work batch; nothing in progress.
 - **Current Uncommitted Changes:** None. DepthTether Desk is committed (`88cb4c9`), and so is T-002 (the commit after it). Neither is pushed: push to `upstream` (simignite/Vardian) only when the user asks; `origin` refuses pushes.
 - **Build / Test Status:** `DepthTether` and `DepthTetherDesk` build cleanly in Release | x64. Desk's newest features (compact mode with push-aside, Ctrl+Alt+N layout cycling, Reset everything recentering) were verified with `--snapshot` (`--compact`, `--look`, `--gap`) but **not yet tried in the glasses**.
-- **Immediate Next Step:** Ask the user how compact mode, push-aside, layout cycling and Smooth text feel in the glasses. Then T-005 (One Euro filter; needs the glasses connected, not worn).- **Gotchas / Constraints:**
+- **Immediate Next Step:** Ask the user how compact mode, push-aside, layout cycling and Smooth text feel in the glasses. Then T-006 (crop title bars and borders). After that, T-007 needs the user wearing the glasses.- **Gotchas / Constraints:**
   - Rokid Max / Max 2 hardware tests require physical glasses connected over USB + DisplayPort; use `DepthTetherDesk --preview` or `--snapshot` when testing without hardware.
   - Do not overwrite user's uncommitted `DepthTetherDesk/` work; inspect `git status` before making commits.
   - Commit or push only when the user asks.
@@ -120,7 +120,7 @@ On startup:
 - **Notes:** Leave the tuning (150/250/400 dwell; 150/300 release) to T-007.
 - **Result (Claude Opus 5.5, 2026-12-17):** Gaze logic is now one function, `UpdateGaze(forward, now)`, used by frames and by the test. Settings `gaze_dwell_ms` (250) and `gaze_release_ms` (300), edit boxes on the gaze-zoom row; they round-trip through `desk.txt`. A window looked at for the dwell time zooms (another window looked at for the dwell time takes over); the zoomed one goes back only after gaze has been off it for the release time. Hit testing already used each window's drawn (zoomed, pushed-aside) geometry, so all of a zoomed window counts. Test: `--snapshot … --compact --gaze-path "0,-5,400;15,-5,500;0,50,150;0,-5,400;0,50,600"`. Release 300: zoom at 250 ms, held while looking where a neighbour used to be and through the 150 ms glance, off at 1750 ms (300 ms after looking away). Release 0: drops at 400 ms (the zoom is still growing, so the spot is briefly empty), the neighbour zooms at 650, and the glance drops it again: the flicker the delay prevents.
 
-### `[ ]` T-005 — One Euro filter on the head pose, with a jitter meter (E-02)
+### `[x]` T-005 — One Euro filter on the head pose, with a jitter meter (E-02)
 - **Priority:** P2
 - **Added By:** Claude Opus 5.5 (2026-12-17), from T-001
 - **Target Area:** `DepthTetherDesk/DeskApp.cpp` (`ReadPose()`), new `DeskFilter.h`, settings
@@ -129,6 +129,13 @@ On startup:
   - Builds; with glasses connected and resting still, `--measure-jitter 10` shows lower RMS jitter with `euro` than `off` (record both numbers in the task).
   - Lag check: in the same run, a synthetic 90°/s step fed through the filter (unit-test style, no hardware) settles within 30 ms of the unfiltered pose.
 - **Notes:** Perceived feel (shimmer vs. swim on 45° turns) is judged in T-007. Needs the glasses connected but not worn.
+- **Result (Claude Opus 5.5, 2026-12-17):** `DeskFilter.h` (`OneEuroPose`) filters the forward/up vectors (no yaw-wrap or angle-convention issues), speed = angle the raw forward moved (atan2-based, precise at tiny angles). Applied in `ReadPose()` after prediction; reset on recenter and when tracking drops. Settings `pose_filter` (off|euro, **default off** until T-007), `euro_min_cutoff` (3.0), `euro_beta` (0.5); checkbox **Steady the picture** + two edits. `--measure-jitter SECONDS OUT [--euro HZ,BETA]` measured on the user's Rokid Max 2 resting on the desk, 60 Hz, 10 s:
+  - raw, no prediction: RMS 0.0009°, peak 0.0023° (0.04 / 0.10 px)
+  - **raw, with 30 ms prediction (as drawn): RMS 0.0058°, peak 0.0149° (0.24 / 0.62 px)** — prediction amplifies sensor noise ~6x; this is the shimmer source
+  - One Euro 3 Hz / 0.5, with prediction: RMS 0.0011°, peak 0.0032° (0.05 / 0.13 px) — ~5x steadier
+  - Synthetic turns (filter only): lag 9 ms at 30°/s, 3 ms at 90°/s, 2 ms at 180°/s; within 0.05° 17 ms after stopping; no overshoot.
+  - Sweep: 1 Hz / 0.05 → 0.0004° RMS (14x) but 64 ms lag at 30°/s, 29 ms at 90°/s (cancels the prediction) and 400 ms to settle — too swimmy. 2/0.2 → 0.0008°, 20 ms at 30°/s. 5/1 → 0.0017°, 5 ms. 8/1 → 0.0022°, 4 ms.
+  - The original "settles within 30 ms at 90°/s" criterion: met by 3/0.5 (3 ms lag, 17 ms settle), not by the first-guess 1/0.05.
 
 ### `[ ]` T-006 — Crop title bars and borders (E-10)
 - **Priority:** P2
@@ -143,7 +150,7 @@ On startup:
 - **Priority:** P2
 - **Added By:** Claude Opus 5.5 (2026-12-17), from T-001
 - **Target Area:** user session with Rokid Max / Max 2; results in `docs/experiments/2026-12-<day>.md`
-- **Description:** After T-003…T-005 land, one session following section 4 of `docs/3dof-virtual-monitors-best-practices.md` (fixed lighting, cable clipped, OS scale fixed, standard content: code editor, web page, terminal). 5-minute A/B blocks: Smooth text (mipmaps) on/off, in compact mode and on normal-size wide windows, noting shimmer vs. softness (E-09; if softness bothers, try a mip LOD bias of −0.5); pose filter off/euro and `prediction_ms` 0/15/25/35/45 (E-02, E-04); gaze dwell 150/250/400 and release 150/300 (E-06); Input View slide as is (E-12). Then a 30-minute compact-mode work block in 2D mono, and if time allows 30 minutes in Full SBS at 3 m (E-08).
+- **Description:** After T-003…T-005 land, one session following section 4 of `docs/3dof-virtual-monitors-best-practices.md` (fixed lighting, cable clipped, OS scale fixed, standard content: code editor, web page, terminal). 5-minute A/B blocks: Smooth text (mipmaps) on/off, in compact mode and on normal-size wide windows, noting shimmer vs. softness (E-09; if softness bothers, try a mip LOD bias of −0.5); Steady the picture off/on (3 Hz/0.5, and 2 Hz/0.2 if text still shimmers) and `prediction_ms` 0/15/25/35/45 (E-02, E-04; prediction is what amplifies the noise, so a lower prediction with the filter on may be best); gaze dwell 150/250/400 and release 150/300 (E-06); Input View slide as is (E-12). Then a 30-minute compact-mode work block in 2D mono, and if time allows 30 minutes in Full SBS at 3 m (E-08).
 - **Done When / Verification:** Results logged in the dated file and in section 3's status column; winning values become the defaults in a follow-up task.
 - **Notes:** Blocked on the user wearing the glasses — mark `[!]` until scheduled.
 <!--
@@ -167,7 +174,8 @@ On startup:
 | Date | From LLM | To LLM | Summary |
 | --- | --- | --- | --- |
 | 2026-12-16 | Gemini | Any available | Initialized `HANDOFF.md` protocol, workspace snapshot, and starter task `T-001`. |
-| 2026-12-17 | Claude Opus 5.5 | Any available | T-004 done: gaze dwell/release settings (250/300 ms) and `--gaze-path` test; uncommitted. |
+| 2026-12-17 | Claude Opus 5.5 | Any available | T-005 done: One Euro pose filter (default off, 3 Hz/0.5) and `--measure-jitter`; on hardware 5x less drawn jitter, 9 ms lag at 30 deg/s; uncommitted. |
+| 2026-12-17 | Claude Opus 5.5 | Any available | T-004 done: gaze dwell/release settings (250/300 ms) and `--gaze-path` test; committed 02d5ed6. |
 | 2026-12-17 | Claude Opus 5.5 | Any available | T-003 done: mipmaps for captured windows (Smooth text, default on), +0.4 ms worst case; committed 5339350. |
 | 2026-12-17 | Claude Opus 5.5 | Any available | T-001 planned: added T-003 mipmaps, T-004 gaze dwell/release, T-005 One Euro filter, T-006 crop, T-007 worn session; E-11 rejected, E-01/03/07/13 deferred. |
 | 2026-12-17 | Claude Opus 5.5 | Any available | Committed DepthTether Desk (compact mode, push-aside, layout cycling, reset), finished T-002 (Desk icon). Next: user feedback from the glasses, then T-001. |

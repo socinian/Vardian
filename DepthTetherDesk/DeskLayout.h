@@ -84,6 +84,9 @@ struct DeskSettings {
 
     bool compact = false;        // every window small and close together; looking at one enlarges it
     bool gazeZoom = true;        // the window you look at comes closer after gazeDwellMs
+    bool poseFilter = false;     // One Euro filter on the head pose (T-005 / E-02)
+    float euroMinCutoffHz = 3.0f; // measured: ~5x less drawn jitter, 9 ms lag at 30 deg/s (T-005)
+    float euroBeta = 0.5f;        // per degree/second
     float gazeDwellMs = 250;     // look this long at a window and it zooms
     float gazeReleaseMs = 300;   // look away this long and it goes back (a glance off its edge doesn't count)
     float crossDistanceM = 0.67f; // the green + for aiming at real things (monitor corners, camera)

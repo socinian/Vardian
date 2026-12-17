@@ -69,6 +69,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="DeskFilter.h" />
     <ClInclude Include="DeskLayout.h" />
     <ClInclude Include="DeskResource.h" />
     <ClInclude Include="DeskRenderer.h" />

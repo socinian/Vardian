@@ -6,6 +6,7 @@
 #include <CommCtrl.h>
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <timeapi.h>
 #include <windowsx.h>
 #include <DirectXMath.h>
 #include <winrt/base.h>
@@ -17,6 +18,8 @@
 #include <string>
 #include <vector>
 
+#include "DeskFilter.h"
+#pragma comment(lib, "winmm.lib") // timeBeginPeriod, for the jitter meter
 #include "DeskLayout.h"
 #include "DeskRenderer.h"
 #include "DeskResource.h"
@@ -39,7 +42,7 @@ enum : int {
     CTL_MODE, CTL_FOCAL, CTL_IPD, CTL_PREDICTION, CTL_DEFAULT_DISTANCE, CTL_OUTLINE,
     CTL_STATUS, CTL_SELECTED,
     CTL_GAP_YAW, CTL_GAP_PITCH, CTL_GAP_WIDTH, CTL_GAP_HEIGHT, CTL_GAP_DISTANCE, CTL_GAP_ALWAYS, CTL_GAP_SETUP, CTL_INPUT,
-    CTL_TUTORIAL, CTL_TEACHER, CTL_PLACE_CAMERA, CTL_CAMERA_ONLY, CTL_CAMERA_SIZE, CTL_GAZE_ZOOM, CTL_CROSS_DISTANCE, CTL_COMPACT, CTL_RESET, CTL_MIPMAPS, CTL_DWELL, CTL_RELEASE,
+    CTL_TUTORIAL, CTL_TEACHER, CTL_PLACE_CAMERA, CTL_CAMERA_ONLY, CTL_CAMERA_SIZE, CTL_GAZE_ZOOM, CTL_CROSS_DISTANCE, CTL_COMPACT, CTL_RESET, CTL_MIPMAPS, CTL_DWELL, CTL_RELEASE, CTL_POSE_FILTER, CTL_EURO_CUTOFF, CTL_EURO_BETA,
 };
 
 enum : int {
@@ -138,6 +141,9 @@ struct App {
     Panel* gazeZoomPanel = nullptr;  // gaze zoom: the window zoomed now
     ULONGLONG gazeLostSince = 0;     // when you last stopped looking at it (0: looking)
     HWND dwellEdit = nullptr, releaseEdit = nullptr;
+    HWND poseFilterCheck = nullptr, euroCutoffEdit = nullptr, euroBetaEdit = nullptr;
+    OneEuroPose poseFilter;
+    LARGE_INTEGER lastPoseTime{};
     HWND gazeZoomCheck = nullptr, crossDistanceEdit = nullptr, compactButton = nullptr, mipmapsCheck = nullptr;
     ULONGLONG tutorialGazeSince = 0;
     TextCard card, cameraLabel;
@@ -538,6 +544,12 @@ void CreateControls()
     g.predictionEdit = MakeControl(L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, 340, y, 40, 24, CTL_PREDICTION, WS_EX_CLIENTEDGE);
     MakeControl(L"STATIC", L"New at m", 0, 390, y + 4, 60, 20, -1);
     g.defaultDistanceEdit = MakeControl(L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, 452, y, 40, 24, CTL_DEFAULT_DISTANCE, WS_EX_CLIENTEDGE);
+    y += 32;
+    g.poseFilterCheck = MakeControl(L"BUTTON", L"Steady the picture (One Euro filter)", BS_AUTOCHECKBOX | WS_TABSTOP, 16, y + 2, 250, 22, CTL_POSE_FILTER);
+    MakeControl(L"STATIC", L"still Hz", 0, 280, y + 4, 52, 20, -1);
+    g.euroCutoffEdit = MakeControl(L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, 334, y, 40, 24, CTL_EURO_CUTOFF, WS_EX_CLIENTEDGE);
+    MakeControl(L"STATIC", L"speed", 0, 400, y + 4, 44, 20, -1);
+    g.euroBetaEdit = MakeControl(L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, 452, y, 40, 24, CTL_EURO_BETA, WS_EX_CLIENTEDGE);
     y += 38;
 
     // Input View and the monitor gap
@@ -585,6 +597,9 @@ void SyncAllControls()
     Button_SetCheck(g.gazeZoomCheck, g.settings.gazeZoom ? BST_CHECKED : BST_UNCHECKED);
     SetEditNumber(g.crossDistanceEdit, g.settings.crossDistanceM, L"%.2f");
     SetEditNumber(g.dwellEdit, g.settings.gazeDwellMs, L"%.0f");
+    Button_SetCheck(g.poseFilterCheck, g.settings.poseFilter ? BST_CHECKED : BST_UNCHECKED);
+    SetEditNumber(g.euroCutoffEdit, g.settings.euroMinCutoffHz, L"%.2f");
+    SetEditNumber(g.euroBetaEdit, g.settings.euroBeta, L"%.3f");
     SetEditNumber(g.releaseEdit, g.settings.gazeReleaseMs, L"%.0f");
     SetEditNumber(g.focalEdit, g.settings.focalPx, L"%.0f");
     SetEditNumber(g.ipdEdit, g.settings.ipdMm, L"%.1f");
@@ -706,6 +721,9 @@ void ReadSettingsFromControls(int id)
     case CTL_DEFAULT_DISTANCE: read(g.defaultDistanceEdit, kMinDistanceM, kMaxDistanceM, g.settings.distanceM); break;
     case CTL_CROSS_DISTANCE: read(g.crossDistanceEdit, 0.3f, 5.0f, g.settings.crossDistanceM); break;
     case CTL_DWELL: read(g.dwellEdit, 0.0f, 3000.0f, g.settings.gazeDwellMs); break;
+    case CTL_EURO_CUTOFF: read(g.euroCutoffEdit, 0.01f, 30.0f, g.settings.euroMinCutoffHz); break;
+    case CTL_EURO_BETA: read(g.euroBetaEdit, 0.0f, 10.0f, g.settings.euroBeta); break;
+    case CTL_POSE_FILTER: g.settings.poseFilter = Button_GetCheck(g.poseFilterCheck) == BST_CHECKED; g.poseFilter.Reset(); g.dirty = true; break;
     case CTL_RELEASE: read(g.releaseEdit, 0.0f, 3000.0f, g.settings.gazeReleaseMs); break;
     case CTL_MODE: {
         const int index = static_cast<int>(SendMessageW(g.modeCombo, CB_GETCURSEL, 0, 0));
@@ -1002,6 +1020,7 @@ void ApplyHotkey(int id)
         float yaw, pitch;
         DirectionToYawPitch(XMLoadFloat3(&g.forward), &yaw, &pitch);
         RokidTracking_Recenter();
+    g.poseFilter.Reset(); // jump to the new straight ahead, don't glide there
         g.previewYaw = g.previewPitch = 0;
         g.settings.gapYawDeg = WrapDeg(g.settings.gapYawDeg - yaw);
         g.settings.cameraYawDeg = WrapDeg(g.settings.cameraYawDeg - yaw); // the camera didn't move either
@@ -1243,6 +1262,7 @@ void ResetEverything()
     g.uncapturable.clear();
     // Start over from where you look now: it becomes straight ahead.
     RokidTracking_Recenter();
+    g.poseFilter.Reset(); // jump to the new straight ahead, don't glide there
     g.previewYaw = g.previewPitch = 0;
     g.layoutCardUntil = 0;
     g.dirty = true;
@@ -1271,7 +1291,7 @@ LRESULT CALLBACK ControlProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         case CTL_REMOVE:
             if (g.selected) { RemovePanel(g.selected); FillList(); SyncSelectedControls(); }
             break;
-        case CTL_FOCAL: case CTL_IPD: case CTL_PREDICTION: case CTL_DEFAULT_DISTANCE: case CTL_CROSS_DISTANCE: case CTL_DWELL: case CTL_RELEASE:
+        case CTL_FOCAL: case CTL_IPD: case CTL_PREDICTION: case CTL_DEFAULT_DISTANCE: case CTL_CROSS_DISTANCE: case CTL_DWELL: case CTL_RELEASE: case CTL_EURO_CUTOFF: case CTL_EURO_BETA:
             if (code == EN_CHANGE) ReadSettingsFromControls(id);
             break;
         case CTL_MODE:
@@ -1279,6 +1299,7 @@ LRESULT CALLBACK ControlProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             break;
         case CTL_OUTLINE:
         case CTL_MIPMAPS:
+        case CTL_POSE_FILTER:
             ReadSettingsFromControls(id);
             break;
         case CTL_INPUT:
@@ -1753,7 +1774,21 @@ void ReadPose()
     if (g.havePose) {
         g.forward = { f[0], f[1], f[2] };
         g.up = { u[0], u[1], u[2] };
+        LARGE_INTEGER t, freq;
+        QueryPerformanceCounter(&t);
+        QueryPerformanceFrequency(&freq);
+        const float dt = g.lastPoseTime.QuadPart ? static_cast<float>(t.QuadPart - g.lastPoseTime.QuadPart) / freq.QuadPart : 0.0f;
+        g.lastPoseTime = t;
+        if (g.settings.poseFilter) {
+            g.poseFilter.minCutoffHz = g.settings.euroMinCutoffHz;
+            g.poseFilter.beta = g.settings.euroBeta;
+            g.poseFilter.Filter(g.forward, g.up, dt); // after prediction, as drawn
+        } else {
+            g.poseFilter.Reset();
+        }
     } else {
+        g.poseFilter.Reset();
+        g.lastPoseTime.QuadPart = 0;
         // No glasses: the preview looks where the arrow keys point.
         const float yaw = XMConvertToRadians(g.previewYaw), pitch = XMConvertToRadians(g.previewPitch);
         g.forward = { std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch) };
@@ -1763,6 +1798,106 @@ void ReadPose()
 }
 
 void UpdateGaze(FXMVECTOR forward, ULONGLONG now);
+
+// ---------------------------------------------------------------------------
+// --measure-jitter SECONDS OUT.txt: with the glasses resting still, how much the
+// pose moves from frame to frame, unfiltered and through the One Euro filter;
+// then, with no hardware, how much the filter lags on synthetic head turns.
+
+int MeasureJitter(const std::vector<std::wstring>& args)
+{
+    float seconds = 10;
+    std::wstring out;
+    for (size_t i = 0; i < args.size(); i++) {
+        if (args[i] == L"--measure-jitter" && i + 1 < args.size()) seconds = static_cast<float>(_wtof(args[++i].c_str()));
+        if (args[i] == L"--euro" && i + 1 < args.size()) swscanf_s(args[i + 1].c_str(), L"%f,%f", &g.settings.euroMinCutoffHz, &g.settings.euroBeta);
+    }
+    for (size_t i = 0; i + 2 < args.size(); i++) if (args[i] == L"--measure-jitter") out = args[i + 2];
+    std::wstring text = Format(L"One Euro: still %.2f Hz, speed %.3f per deg/s, prediction %.0f ms\n\n",
+                               g.settings.euroMinCutoffHz, g.settings.euroBeta, g.settings.predictionMs);
+
+    // 1. Resting still: frame-to-frame change at about 60 Hz.
+    const ULONGLONG waitStart = GetTickCount64();
+    float f[3], u[3];
+    while (GetTickCount64() - waitStart < 6000 && !(RokidTracking_IsRunning() && RokidTracking_GetHeadPose(0, f, u))) Sleep(50);
+    if (!RokidTracking_IsRunning()) {
+        text += L"glasses: not found, so no jitter measurement\n";
+    } else {
+        Sleep(1500); // let the fusion settle
+        struct Track { const wchar_t* name; float prediction; bool filter; OneEuroPose euro; XMFLOAT3 lastF{}; bool have = false;
+                       double sumSq = 0; float peak = 0; int n = 0; };
+        Track tracks[4] = { { L"raw, no prediction", 0, false }, { L"raw, with prediction (as drawn now)", 1, false },
+                            { L"One Euro, no prediction", 0, true }, { L"One Euro, with prediction", 1, true } };
+        for (Track& tr : tracks) { tr.euro.minCutoffHz = g.settings.euroMinCutoffHz; tr.euro.beta = g.settings.euroBeta; }
+        LARGE_INTEGER freq, start, last, now;
+        QueryPerformanceFrequency(&freq);
+        QueryPerformanceCounter(&start);
+        last = start;
+        int samples = 0;
+        timeBeginPeriod(1);
+        do {
+            Sleep(16);
+            QueryPerformanceCounter(&now);
+            const float dt = static_cast<float>(now.QuadPart - last.QuadPart) / freq.QuadPart;
+            last = now;
+            for (Track& tr : tracks) {
+                if (!RokidTracking_GetHeadPose(tr.prediction * g.settings.predictionMs / 1000.0f, f, u)) continue;
+                XMFLOAT3 fw{ f[0], f[1], f[2] }, upv{ u[0], u[1], u[2] };
+                if (tr.filter) tr.euro.Filter(fw, upv, dt);
+                if (tr.have) {
+                    const float d = OneEuroPose::AngleDeg(XMLoadFloat3(&fw), XMLoadFloat3(&tr.lastF));
+                    tr.sumSq += static_cast<double>(d) * d;
+                    tr.peak = std::max(tr.peak, d);
+                    tr.n++;
+                }
+                tr.lastF = fw;
+                tr.have = true;
+            }
+            samples++;
+        } while (static_cast<float>(now.QuadPart - start.QuadPart) / freq.QuadPart < seconds);
+        timeEndPeriod(1);
+        text += Format(L"Resting still, %d frames over %.0f s (frame-to-frame change of where you look):\n", samples, seconds);
+        for (const Track& tr : tracks) {
+            const double rms = tr.n ? std::sqrt(tr.sumSq / tr.n) : 0;
+            text += Format(L"  %-38s RMS %.4f deg  peak %.4f deg  (%.2f / %.2f px at %.0f px/rad)\n", tr.name, rms, tr.peak,
+                           rms * XM_PI / 180 * g.settings.focalPx, tr.peak * XM_PI / 180 * g.settings.focalPx, g.settings.focalPx);
+        }
+    }
+
+    // 2. Synthetic head turns (no hardware): lag while turning, settling after stopping.
+    text += L"\nSynthetic yaw turns at 60 Hz (filter only, no sensor noise):\n";
+    for (float speed : { 30.0f, 90.0f, 180.0f }) {
+        OneEuroPose euro;
+        euro.minCutoffHz = g.settings.euroMinCutoffHz;
+        euro.beta = g.settings.euroBeta;
+        const float dt = 1.0f / 60.0f;
+        float yaw = 0, lagMs = 0, settleMs = -1, overshoot = 0;
+        for (int i = 0; i < 180; i++) { // 0.5 s still, 1 s turning, 1.5 s still
+            const float t = i * dt;
+            if (t >= 0.5f && t < 1.5f) yaw += speed * dt;
+            XMFLOAT3 fw{ std::sin(XMConvertToRadians(yaw)), 0, std::cos(XMConvertToRadians(yaw)) }, upv{ 0, 1, 0 };
+            const XMVECTOR raw = XMLoadFloat3(&fw);
+            euro.Filter(fw, upv, dt);
+            const XMVECTOR filtered = XMLoadFloat3(&fw);
+            const float err = OneEuroPose::AngleDeg(raw, filtered);
+            if (t >= 0.5f && t < 1.5f) lagMs = err / speed * 1000.0f; // keeps the last turning frame's value
+            if (t >= 1.5f) {
+                const float filteredYaw = XMConvertToDegrees(std::atan2(fw.x, fw.z));
+                overshoot = std::max(overshoot, filteredYaw - yaw);
+                if (settleMs < 0 && err < 0.05f) settleMs = (t - 1.5f) * 1000.0f;
+            }
+        }
+        text += Format(L"  %3.0f deg/s: lags %.0f ms behind while turning; within 0.05 deg %.0f ms after stopping; overshoot %.3f deg\n",
+                       speed, lagMs, settleMs, overshoot);
+    }
+
+    FILE* file = nullptr;
+    if (!out.empty() && _wfopen_s(&file, out.c_str(), L"w, ccs=UTF-8") == 0 && file) {
+        fputws(text.c_str(), file);
+        fclose(file);
+    }
+    return 0;
+}
 
 void Frame()
 {
@@ -2089,7 +2224,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         LocalFree(argv);
     }
     auto has = [&](const wchar_t* flag) { return std::find(args.begin(), args.end(), flag) != args.end(); };
-    const bool snapshot = has(L"--snapshot");
+    const bool snapshot = has(L"--snapshot") || has(L"--measure-jitter"); // test modes: no single-instance check, no quitting DepthTether
 
     std::wstring startNote;
     if (!snapshot) {
@@ -2108,6 +2243,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     WindowCapture::RequestBorderless();
     RokidTracking_Start();
 
+    if (has(L"--measure-jitter")) {
+        const int code = MeasureJitter(args);
+        RokidTracking_Stop();
+        return code;
+    }
     if (snapshot) {
         const int code = Snapshot(args);
         g.panels.clear();
