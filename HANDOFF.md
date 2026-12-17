@@ -53,17 +53,18 @@ On startup:
 
 ## Active Handoff State
 
-- **Last Updated:** 2026-12-16
-- **Outgoing LLM:** _None (handoff file initialized)_
-- **Reason for Handoff:** Initial setup of multi-LLM handoff file.
-- **Current Uncommitted Changes (at initialization):**
-  - Modified: `.gitignore`, `DepthTether.sln`, `NOTICE.md`, `README.md`, `RokidUnity/Native/RokidTrackingApi.h`
-  - Untracked: `DepthTetherDesk/`, `HANDOFF.md`, `docs/3dof-virtual-monitors-best-practices.md`
-- **Build / Test Status:** Not re-built during documentation initialization.
-- **Immediate Next Step:** Pick the highest-priority `[ ]` task from **Task Queue** below, or wait for the user / another LLM to add tasks.
-- **Gotchas / Constraints:**
+- **Last Updated:** 2026-12-17
+- **Outgoing LLM:** Claude Opus 5.5 (Claude Code)
+- **Reason for Handoff:** End of a work batch; nothing in progress.
+- **Current Uncommitted Changes:** None. DepthTether Desk is committed (`88cb4c9`), and so is T-002 (the commit after it). Neither is pushed: push to `upstream` (simignite/Vardian) only when the user asks; `origin` refuses pushes.
+- **Build / Test Status:** `DepthTether` and `DepthTetherDesk` build cleanly in Release | x64. Desk's newest features (compact mode with push-aside, Ctrl+Alt+N layout cycling, Reset everything recentering) were verified with `--snapshot` (`--compact`, `--look`, `--gap`) but **not yet tried in the glasses**.
+- **Immediate Next Step:** Ask the user how compact mode, push-aside and layout cycling feel in the glasses, then pick up T-001.- **Gotchas / Constraints:**
   - Rokid Max / Max 2 hardware tests require physical glasses connected over USB + DisplayPort; use `DepthTetherDesk --preview` or `--snapshot` when testing without hardware.
   - Do not overwrite user's uncommitted `DepthTetherDesk/` work; inspect `git status` before making commits.
+  - Commit or push only when the user asks.
+  - If the user's DepthTetherDesk.exe is running, the build can't overwrite it: ask before closing it, or build to another folder with `/p:OutDir=...`.
+  - Snapshot tests that launch Desk save `%APPDATA%\DepthTether\desk.txt` on exit: back it up first and restore it after.
+  - In Win32 code, `small` and `far` are macros: don't use them as names.
 
 ---
 
@@ -80,7 +81,7 @@ On startup:
   - Any code changes build cleanly with `msbuild DepthTetherDesk\DepthTetherDesk.vcxproj /p:Configuration=Release /p:Platform=x64` and are visually verified via `--snapshot`.
 - **Notes:** Hardware ergonomic evaluation requires the user with Rokid Max / Max 2 glasses.
 
-### `[ ]` T-002 — Use image-based icons on next compile for DepthTether and DepthTether Desk
+### `[x]` T-002 — Use image-based icons on next compile for DepthTether and DepthTether Desk
 - **Priority:** P1
 - **Added By:** User / Gemini (2026-12-16)
 - **Target Area:** `DepthTether.rc`, `DepthTether.vcxproj`, `DepthTetherDesk/`, `images/`
@@ -92,6 +93,7 @@ On startup:
     - `msbuild DepthTether.vcxproj /m /p:Configuration=Release /p:Platform=x64`
     - `msbuild DepthTetherDesk\DepthTetherDesk.vcxproj /m /p:Configuration=Release /p:Platform=x64`
   - Built binaries/windows/tray icons display the expected image-based icons.
+- **Result (Claude Opus 5.5, 2026-12-17):** DepthTether already embedded `DepthTether.ico` (16–256 px, built from `images/DepthTetherIcon*.png` in commit `0618c1e`) and loaded it at exact sizes for its windows and tray, so it needed no change. The `icon1.ico`/`icon2.ico`/`ico0000*.ico` resources are off-screen-cursor arrows drawn in the view, not app icons, and stay as they are. DepthTetherDesk now has `DepthTetherDesk.rc` + `DeskResource.h` embedding the same `..\DepthTether.ico`, and its control and output windows load it at the exact small/large sizes. Verified: both projects build; the icon Explorer shows for each exe is the glasses icon; Desk's window class icons are set, not the Windows default.
 - **Notes:** Existing icon assets are in `images/` (`DepthTetherIcon.png`, `DepthTetherIcon16.png`, `DepthTetherIcon20.png`, `DepthTetherIcon32.png`, `DepthTetherIcon64.png`, `DepthTetherLogo.png`) and root `.ico` files (`DepthTether.ico`, `small.ico`, etc.). Verify whether `DepthTether.ico` needs regenerating from `images/DepthTetherIcon*.png` and add a `.rc` / icon resource to `DepthTetherDesk`.
 
 <!--
@@ -115,3 +117,4 @@ On startup:
 | Date | From LLM | To LLM | Summary |
 | --- | --- | --- | --- |
 | 2026-12-16 | Gemini | Any available | Initialized `HANDOFF.md` protocol, workspace snapshot, and starter task `T-001`. |
+| 2026-12-17 | Claude Opus 5.5 | Any available | Committed DepthTether Desk (compact mode, push-aside, layout cycling, reset), finished T-002 (Desk icon). Next: user feedback from the glasses, then T-001. |

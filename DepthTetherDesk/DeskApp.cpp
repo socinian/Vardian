@@ -19,6 +19,7 @@
 
 #include "DeskLayout.h"
 #include "DeskRenderer.h"
+#include "DeskResource.h"
 #include "DeskText.h"
 #include "WindowCapture.h"
 #include "../RokidUnity/Native/RokidTrackingApi.h"
@@ -1997,13 +1998,20 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return code;
     }
 
+    // The DepthTether icon at the exact size Windows wants (small: title bar and taskbar;
+    // large: Alt+Tab), so the hand-tuned small images are used instead of a scaled one.
+    auto appIcon = [instance](bool smallIcon) {
+        const int cx = GetSystemMetrics(smallIcon ? SM_CXSMICON : SM_CXICON), cy = GetSystemMetrics(smallIcon ? SM_CYSMICON : SM_CYICON);
+        return static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_DESK), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR | LR_SHARED));
+    };
     WNDCLASSEXW wc{ sizeof(wc) };
     wc.lpfnWndProc = ControlProc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
     wc.lpszClassName = L"DepthTetherDeskControl";
-    wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    wc.hIcon = appIcon(false);
+    wc.hIconSm = appIcon(true);
     RegisterClassExW(&wc);
     WNDCLASSEXW oc{ sizeof(oc) };
     oc.lpfnWndProc = OutputProc;
@@ -2011,6 +2019,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     oc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     oc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     oc.lpszClassName = L"DepthTetherDeskOutput";
+    oc.hIcon = wc.hIcon;
+    oc.hIconSm = wc.hIconSm;
     RegisterClassExW(&oc);
 
     g.dpi = static_cast<int>(GetDpiForSystem());

@@ -1,0 +1,4 @@
+#include "DeskResource.h"
+
+// First icon: the exe's icon in Explorer and the taskbar.
+IDI_DESK ICON "..\\DepthTether.ico"
