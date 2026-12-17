@@ -395,6 +395,8 @@ bool LoadDesk(const std::wstring& path, DeskSettings& settings, PanelList& panel
             else if (key == "tutorial_seen") settings.tutorialSeen = value != "0";
             else if (key == "gaze_zoom") settings.gazeZoom = value != "0";
             else if (key == "compact") settings.compact = value != "0";
+            else if (key == "gaze_dwell_ms") settings.gazeDwellMs = std::clamp(ToFloat(value, settings.gazeDwellMs), 0.0f, 3000.0f);
+            else if (key == "gaze_release_ms") settings.gazeReleaseMs = std::clamp(ToFloat(value, settings.gazeReleaseMs), 0.0f, 3000.0f);
             else if (key == "cross_distance_m") settings.crossDistanceM = std::clamp(ToFloat(value, settings.crossDistanceM), 0.3f, 5.0f);
         } else if (parts.size() >= 7 && parts[0] == "panel") {
             auto panel = std::make_unique<Panel>();
@@ -441,6 +443,8 @@ bool SaveDesk(const std::wstring& path, const DeskSettings& settings, const Pane
     file << "setting\ttutorial_seen\t" << (settings.tutorialSeen ? 1 : 0) << '\n';
     file << "setting\tgaze_zoom\t" << (settings.gazeZoom ? 1 : 0) << '\n';
     file << "setting\tcompact\t" << (settings.compact ? 1 : 0) << '\n';
+    put("gaze_dwell_ms", settings.gazeDwellMs);
+    put("gaze_release_ms", settings.gazeReleaseMs);
     put("cross_distance_m", settings.crossDistanceM);
     for (const auto& panel : panels) {
         file << "panel\t" << ToUtf8(Clean(panel->exe)) << '\t' << ToUtf8(Clean(panel->title));

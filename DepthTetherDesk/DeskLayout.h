@@ -83,13 +83,14 @@ struct DeskSettings {
     bool cameraGapOnly = false;  // in teacher mode, clear only around the camera, not the whole monitor
 
     bool compact = false;        // every window small and close together; looking at one enlarges it
-    bool gazeZoom = true;        // the window you look at comes closer after kGazeZoomMs
+    bool gazeZoom = true;        // the window you look at comes closer after gazeDwellMs
+    float gazeDwellMs = 250;     // look this long at a window and it zooms
+    float gazeReleaseMs = 300;   // look away this long and it goes back (a glance off its edge doesn't count)
     float crossDistanceM = 0.67f; // the green + for aiming at real things (monitor corners, camera)
 
     bool tutorialSeen = false;
 };
 
-constexpr int kGazeZoomMs = 250;         // look this long and the window comes closer
 constexpr float kGazeZoomAmount = 0.6f;  // of the full zoom (Ctrl+Alt+Z)
 
 using PanelList = std::vector<std::unique_ptr<Panel>>;

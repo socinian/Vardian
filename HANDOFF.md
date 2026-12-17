@@ -58,7 +58,7 @@ On startup:
 - **Reason for Handoff:** End of a work batch; nothing in progress.
 - **Current Uncommitted Changes:** None. DepthTether Desk is committed (`88cb4c9`), and so is T-002 (the commit after it). Neither is pushed: push to `upstream` (simignite/Vardian) only when the user asks; `origin` refuses pushes.
 - **Build / Test Status:** `DepthTether` and `DepthTetherDesk` build cleanly in Release | x64. Desk's newest features (compact mode with push-aside, Ctrl+Alt+N layout cycling, Reset everything recentering) were verified with `--snapshot` (`--compact`, `--look`, `--gap`) but **not yet tried in the glasses**.
-- **Immediate Next Step:** Ask the user how compact mode, push-aside, layout cycling and Smooth text feel in the glasses. Then T-004 (gaze dwell and look-away delay).- **Gotchas / Constraints:**
+- **Immediate Next Step:** Ask the user how compact mode, push-aside, layout cycling and Smooth text feel in the glasses. Then T-005 (One Euro filter; needs the glasses connected, not worn).- **Gotchas / Constraints:**
   - Rokid Max / Max 2 hardware tests require physical glasses connected over USB + DisplayPort; use `DepthTetherDesk --preview` or `--snapshot` when testing without hardware.
   - Do not overwrite user's uncommitted `DepthTetherDesk/` work; inspect `git status` before making commits.
   - Commit or push only when the user asks.
@@ -109,7 +109,7 @@ On startup:
 - **Notes:** Only regenerate mips for windows that received a new frame.
 - **Result (Claude Opus 5.5, 2026-12-17):** Captured textures now always have a full mip chain (`GENERATE_MIPS`, SRV + RT bind) with two views: all levels, or the top level only. The setting `mipmaps` (checkbox **Smooth text**, default on) picks the view, so toggling is instant. Mips are regenerated only when a window delivers a new frame, or for all windows when the setting is turned on. Verified: builds; `--snapshot … --compact --bench 200` saves `-nomips` from the same frames: without mips the ~5x-shrunk text breaks into sparse broken glyphs (aliasing), with mips it is evenly smoothed. Worst case (6 windows of up to 2560x1392, all regenerating every frame): **0.13 → 0.54 ms/frame** (this PC's GPU, GPU-synced). Finding: a 2560 px window at its normal 33° is drawn at ~1380 px, so it is minified ~1.85x and mips apply there too (0.7% of pixels differ, at text edges); a window at 1:1 or larger samples level 0 and is unchanged. Whether normal-size text looks softer with mips — and whether a LOD bias of −0.5 is better — is added to T-007.
 
-### `[ ]` T-004 — Gaze zoom: adjustable dwell and look-away delay (E-06)
+### `[x]` T-004 — Gaze zoom: adjustable dwell and look-away delay (E-06)
 - **Priority:** P1
 - **Added By:** Claude Opus 5.5 (2026-12-17), from T-001
 - **Target Area:** `DepthTetherDesk/DeskApp.cpp` (`Frame()`, dwell logic ~line 1771), `DeskLayout.h/.cpp` (settings load/save)
@@ -118,6 +118,7 @@ On startup:
   - Builds; values load/save in `desk.txt` (round-trip test with a backed-up `desk.txt`).
   - Add a test flag `--gaze-path "yaw,pitch,ms;…"` that feeds a scripted head path to the frame loop in snapshot mode and logs zoom start/end times; show that a 150 ms glance off the edge does not un-zoom with release 300 ms, and does with release 0.
 - **Notes:** Leave the tuning (150/250/400 dwell; 150/300 release) to T-007.
+- **Result (Claude Opus 5.5, 2026-12-17):** Gaze logic is now one function, `UpdateGaze(forward, now)`, used by frames and by the test. Settings `gaze_dwell_ms` (250) and `gaze_release_ms` (300), edit boxes on the gaze-zoom row; they round-trip through `desk.txt`. A window looked at for the dwell time zooms (another window looked at for the dwell time takes over); the zoomed one goes back only after gaze has been off it for the release time. Hit testing already used each window's drawn (zoomed, pushed-aside) geometry, so all of a zoomed window counts. Test: `--snapshot … --compact --gaze-path "0,-5,400;15,-5,500;0,50,150;0,-5,400;0,50,600"`. Release 300: zoom at 250 ms, held while looking where a neighbour used to be and through the 150 ms glance, off at 1750 ms (300 ms after looking away). Release 0: drops at 400 ms (the zoom is still growing, so the spot is briefly empty), the neighbour zooms at 650, and the glance drops it again: the flicker the delay prevents.
 
 ### `[ ]` T-005 — One Euro filter on the head pose, with a jitter meter (E-02)
 - **Priority:** P2
@@ -166,6 +167,7 @@ On startup:
 | Date | From LLM | To LLM | Summary |
 | --- | --- | --- | --- |
 | 2026-12-16 | Gemini | Any available | Initialized `HANDOFF.md` protocol, workspace snapshot, and starter task `T-001`. |
-| 2026-12-17 | Claude Opus 5.5 | Any available | T-003 done: mipmaps for captured windows (Smooth text, default on), +0.4 ms worst case; uncommitted. |
+| 2026-12-17 | Claude Opus 5.5 | Any available | T-004 done: gaze dwell/release settings (250/300 ms) and `--gaze-path` test; uncommitted. |
+| 2026-12-17 | Claude Opus 5.5 | Any available | T-003 done: mipmaps for captured windows (Smooth text, default on), +0.4 ms worst case; committed 5339350. |
 | 2026-12-17 | Claude Opus 5.5 | Any available | T-001 planned: added T-003 mipmaps, T-004 gaze dwell/release, T-005 One Euro filter, T-006 crop, T-007 worn session; E-11 rejected, E-01/03/07/13 deferred. |
 | 2026-12-17 | Claude Opus 5.5 | Any available | Committed DepthTether Desk (compact mode, push-aside, layout cycling, reset), finished T-002 (Desk icon). Next: user feedback from the glasses, then T-001. |

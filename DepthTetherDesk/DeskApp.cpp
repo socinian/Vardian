@@ -39,7 +39,7 @@ enum : int {
     CTL_MODE, CTL_FOCAL, CTL_IPD, CTL_PREDICTION, CTL_DEFAULT_DISTANCE, CTL_OUTLINE,
     CTL_STATUS, CTL_SELECTED,
     CTL_GAP_YAW, CTL_GAP_PITCH, CTL_GAP_WIDTH, CTL_GAP_HEIGHT, CTL_GAP_DISTANCE, CTL_GAP_ALWAYS, CTL_GAP_SETUP, CTL_INPUT,
-    CTL_TUTORIAL, CTL_TEACHER, CTL_PLACE_CAMERA, CTL_CAMERA_ONLY, CTL_CAMERA_SIZE, CTL_GAZE_ZOOM, CTL_CROSS_DISTANCE, CTL_COMPACT, CTL_RESET, CTL_MIPMAPS,
+    CTL_TUTORIAL, CTL_TEACHER, CTL_PLACE_CAMERA, CTL_CAMERA_ONLY, CTL_CAMERA_SIZE, CTL_GAZE_ZOOM, CTL_CROSS_DISTANCE, CTL_COMPACT, CTL_RESET, CTL_MIPMAPS, CTL_DWELL, CTL_RELEASE,
 };
 
 enum : int {
@@ -134,7 +134,11 @@ struct App {
     Panel* dwellPanel = nullptr;     // gaze zoom: the window you've been looking at, since when
     ULONGLONG dwellSince = 0;
     ULONGLONG layoutCardUntil = 0;   // choosing a layout: show its card, pause gaze zoom
-    int layoutIndex = 0;    HWND gazeZoomCheck = nullptr, crossDistanceEdit = nullptr, compactButton = nullptr, mipmapsCheck = nullptr;
+    int layoutIndex = 0;
+    Panel* gazeZoomPanel = nullptr;  // gaze zoom: the window zoomed now
+    ULONGLONG gazeLostSince = 0;     // when you last stopped looking at it (0: looking)
+    HWND dwellEdit = nullptr, releaseEdit = nullptr;
+    HWND gazeZoomCheck = nullptr, crossDistanceEdit = nullptr, compactButton = nullptr, mipmapsCheck = nullptr;
     ULONGLONG tutorialGazeSince = 0;
     TextCard card, cameraLabel;
     HWND tutorialButton = nullptr, teacherButton = nullptr, cameraOnlyCheck = nullptr, cameraSizeBar = nullptr, cameraSizeValue = nullptr;
@@ -380,6 +384,7 @@ void RemovePanel(Panel* panel)
     if (g.gazed == panel) g.gazed = nullptr;
     if (g.sliding == panel) g.sliding = nullptr;
     if (g.dwellPanel == panel) g.dwellPanel = nullptr;
+    if (g.gazeZoomPanel == panel) g.gazeZoomPanel = nullptr;
     auto it = std::find_if(g.panels.begin(), g.panels.end(), [&](const auto& p) { return p.get() == panel; });
     if (it == g.panels.end()) return;
     g.retired.push_back(std::move(*it));
@@ -517,8 +522,12 @@ void CreateControls()
     g.outlineCheck = MakeControl(L"BUTTON", L"Outline what I look at", BS_AUTOCHECKBOX | WS_TABSTOP, 262, y + 2, 168, 22, CTL_OUTLINE);
     g.mipmapsCheck = MakeControl(L"BUTTON", L"Smooth text", BS_AUTOCHECKBOX | WS_TABSTOP, 434, y + 2, 104, 22, CTL_MIPMAPS);
     y += 32;
-    g.gazeZoomCheck = MakeControl(L"BUTTON", L"Zoom the window I look at for a moment", BS_AUTOCHECKBOX | WS_TABSTOP, 16, y + 2, 290, 22, CTL_GAZE_ZOOM);
-    MakeControl(L"STATIC", L"Green + at m", 0, 340, y + 4, 90, 20, -1);
+    g.gazeZoomCheck = MakeControl(L"BUTTON", L"Zoom what I look at after", BS_AUTOCHECKBOX | WS_TABSTOP, 16, y + 2, 172, 22, CTL_GAZE_ZOOM);
+    g.dwellEdit = MakeControl(L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, 190, y, 40, 24, CTL_DWELL, WS_EX_CLIENTEDGE);
+    MakeControl(L"STATIC", L"ms, back after", 0, 234, y + 4, 86, 20, -1);
+    g.releaseEdit = MakeControl(L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, 320, y, 40, 24, CTL_RELEASE, WS_EX_CLIENTEDGE);
+    MakeControl(L"STATIC", L"ms", 0, 364, y + 4, 22, 20, -1);
+    MakeControl(L"STATIC", L"Green + m", 0, 392, y + 4, 60, 20, -1);
     g.crossDistanceEdit = MakeControl(L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, 452, y, 40, 24, CTL_CROSS_DISTANCE, WS_EX_CLIENTEDGE);
     y += 32;
     MakeControl(L"STATIC", L"Focal px", 0, 16, y + 4, 60, 20, -1);
@@ -575,6 +584,8 @@ void SyncAllControls()
     Button_SetCheck(g.mipmapsCheck, g.settings.mipmaps ? BST_CHECKED : BST_UNCHECKED);
     Button_SetCheck(g.gazeZoomCheck, g.settings.gazeZoom ? BST_CHECKED : BST_UNCHECKED);
     SetEditNumber(g.crossDistanceEdit, g.settings.crossDistanceM, L"%.2f");
+    SetEditNumber(g.dwellEdit, g.settings.gazeDwellMs, L"%.0f");
+    SetEditNumber(g.releaseEdit, g.settings.gazeReleaseMs, L"%.0f");
     SetEditNumber(g.focalEdit, g.settings.focalPx, L"%.0f");
     SetEditNumber(g.ipdEdit, g.settings.ipdMm, L"%.1f");
     SetEditNumber(g.predictionEdit, g.settings.predictionMs, L"%.0f");
@@ -694,6 +705,8 @@ void ReadSettingsFromControls(int id)
     case CTL_PREDICTION: read(g.predictionEdit, 0, 100, g.settings.predictionMs); break;
     case CTL_DEFAULT_DISTANCE: read(g.defaultDistanceEdit, kMinDistanceM, kMaxDistanceM, g.settings.distanceM); break;
     case CTL_CROSS_DISTANCE: read(g.crossDistanceEdit, 0.3f, 5.0f, g.settings.crossDistanceM); break;
+    case CTL_DWELL: read(g.dwellEdit, 0.0f, 3000.0f, g.settings.gazeDwellMs); break;
+    case CTL_RELEASE: read(g.releaseEdit, 0.0f, 3000.0f, g.settings.gazeReleaseMs); break;
     case CTL_MODE: {
         const int index = static_cast<int>(SendMessageW(g.modeCombo, CB_GETCURSEL, 0, 0));
         g.settings.mode = index == 1 ? L"mono" : index == 2 ? L"full" : index == 3 ? L"half" : L"auto";
@@ -1224,7 +1237,7 @@ void ResetEverything()
     g.inputView = false;
     g.hidden = false;
     g.tutorialStep = -1;
-    g.carried = g.selected = g.gazed = g.sliding = g.dwellPanel = nullptr;
+    g.carried = g.selected = g.gazed = g.sliding = g.dwellPanel = g.gazeZoomPanel = nullptr;
     while (!g.panels.empty()) RemovePanel(g.panels.front().get());
     g.settings = DeskSettings{}; // also forgets the camera and the gap
     g.uncapturable.clear();
@@ -1258,7 +1271,7 @@ LRESULT CALLBACK ControlProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         case CTL_REMOVE:
             if (g.selected) { RemovePanel(g.selected); FillList(); SyncSelectedControls(); }
             break;
-        case CTL_FOCAL: case CTL_IPD: case CTL_PREDICTION: case CTL_DEFAULT_DISTANCE: case CTL_CROSS_DISTANCE:
+        case CTL_FOCAL: case CTL_IPD: case CTL_PREDICTION: case CTL_DEFAULT_DISTANCE: case CTL_CROSS_DISTANCE: case CTL_DWELL: case CTL_RELEASE:
             if (code == EN_CHANGE) ReadSettingsFromControls(id);
             break;
         case CTL_MODE:
@@ -1749,6 +1762,8 @@ void ReadPose()
     }
 }
 
+void UpdateGaze(FXMVECTOR forward, ULONGLONG now);
+
 void Frame()
 {
     const ULONGLONG now = GetTickCount64();
@@ -1768,25 +1783,8 @@ void Frame()
         UpdatePanelGeometry(*g.carried, g.settings.focalPx);
         g.dirty = true;
     }
-    {
-        float u = 0.5f, v = 0.5f;
-        const int hit = HitTest(g.panels, forward, &u, &v);
-        g.gazed = hit >= 0 ? g.panels[hit].get() : nullptr;
-        if (LookingThrough(forward)) g.gazed = nullptr; // looking at your real monitor or camera
-        if (g.gazed) { g.gazeU = u; g.gazeV = v; }
-        // Gaze zoom: the window you keep looking at comes closer; it goes back when you look away.
-        Panel* looking = (g.settings.gazeZoom || g.settings.compact) && !g.carried && !g.sliding && now >= g.layoutCardUntil ? g.gazed : nullptr;
-        if (looking != g.dwellPanel) {
-            g.dwellPanel = looking;
-            g.dwellSince = now;
-        }
-        for (auto& p : g.panels) p->gazeZoomed = p.get() == g.dwellPanel && now - g.dwellSince >= kGazeZoomMs;
-        if (g.gazed != g.tutorialGazed) {
-            g.tutorialGazed = g.gazed;
-            g.tutorialGazeSince = now;
-        } else if (g.gazed && now - g.tutorialGazeSince > 600) {
-            Tutorial(TE_GAZED);
-        }    }
+    UpdateGaze(forward, now);
+
     if (g.sliding && now - g.slideStart > static_cast<ULONGLONG>((kSlideSeconds + kSlideHoldSeconds) * 1000)) g.sliding = nullptr;
 
     g.renderer.Draw(MakeEyes(g.renderer.width(), g.renderer.height(), forward, up), MakeQuads(forward, up));
@@ -1797,6 +1795,45 @@ void Frame()
         g.fps = g.frameCount * 1000.0f / static_cast<float>(now - g.fpsStart);
         g.frameCount = 0;
         g.fpsStart = now;
+    }
+}
+
+// What you look at, and gaze zoom: a window you keep looking at for the dwell
+// time zooms; it goes back only after you have looked away for the release time,
+// so a glance across its edge doesn't make it flicker. The zoomed window is hit
+// tested at its zoomed size (its drawn geometry), so all of it counts.
+void UpdateGaze(FXMVECTOR forward, ULONGLONG now)
+{
+    float u = 0.5f, v = 0.5f;
+    const int hit = HitTest(g.panels, forward, &u, &v);
+    g.gazed = hit >= 0 ? g.panels[hit].get() : nullptr;
+    if (LookingThrough(forward)) g.gazed = nullptr; // looking at your real monitor or camera
+    if (g.gazed) { g.gazeU = u; g.gazeV = v; }
+    const bool enabled = (g.settings.gazeZoom || g.settings.compact) && !g.carried && !g.sliding && now >= g.layoutCardUntil;
+    Panel* looking = enabled ? g.gazed : nullptr;
+    if (looking != g.dwellPanel) {
+        g.dwellPanel = looking;
+        g.dwellSince = now;
+    }
+    if (!enabled) {
+        g.gazeZoomPanel = nullptr;
+    } else if (g.dwellPanel && g.dwellPanel != g.gazeZoomPanel && now - g.dwellSince >= static_cast<ULONGLONG>(g.settings.gazeDwellMs)) {
+        g.gazeZoomPanel = g.dwellPanel; // a new window, looked at long enough
+        g.gazeLostSince = 0;
+    } else if (g.gazeZoomPanel) {
+        if (looking == g.gazeZoomPanel) {
+            g.gazeLostSince = 0;
+        } else {
+            if (!g.gazeLostSince) g.gazeLostSince = now;
+            if (now - g.gazeLostSince >= static_cast<ULONGLONG>(g.settings.gazeReleaseMs)) g.gazeZoomPanel = nullptr;
+        }
+    }
+    for (auto& p : g.panels) p->gazeZoomed = p.get() == g.gazeZoomPanel;
+    if (g.gazed != g.tutorialGazed) {
+        g.tutorialGazed = g.gazed;
+        g.tutorialGazeSince = now;
+    } else if (g.gazed && now - g.tutorialGazeSince > 600) {
+        Tutorial(TE_GAZED);
     }
 }
 
@@ -1837,6 +1874,7 @@ int Snapshot(const std::vector<std::wstring>& args)
     std::wstring path;
     int width = 1920, height = 1080, windows = 3;
     float yaw = 0, pitch = 0;
+    std::wstring gazePath; // --gaze-path "yaw,pitch,ms;...": a scripted head path, logging gaze zoom on/off
     int bench = 0; // --bench N: time N frames, mipmaps on and off, every window updating every frame
     bool arrange = false, slide = false, look = false; // look: the window in view is gaze-zoomed
     std::wstring gapArg; // --gap YAW,PITCH,WIDTH,HEIGHT: set after placing, as if you changed it
@@ -1862,6 +1900,9 @@ int Snapshot(const std::vector<std::wstring>& args)
         else if (a == L"--compact") g.settings.compact = true;
         else if (a == L"--look") look = true;
         else if (a == L"--no-mipmaps") g.settings.mipmaps = false;
+        else if (a == L"--gaze-path" && more) gazePath = args[++i];
+        else if (a == L"--dwell" && more) g.settings.gazeDwellMs = static_cast<float>(_wtof(args[++i].c_str()));
+        else if (a == L"--release" && more) g.settings.gazeReleaseMs = static_cast<float>(_wtof(args[++i].c_str()));
         else if (a == L"--bench" && more) bench = std::max(1, _wtoi(args[++i].c_str()));
         else if (a == L"--gap" && more) gapArg = args[++i];
         else if (a == L"--placing-camera") g.teacher = g.placingCamera = true;
@@ -1911,6 +1952,33 @@ int Snapshot(const std::vector<std::wstring>& args)
     const int hit = HitTest(g.panels, forward, &u, &v);
     g.gazed = hit >= 0 ? g.panels[hit].get() : nullptr;
     if (LookingThrough(forward)) g.gazed = nullptr;
+    std::wstring gazeLog;
+    if (!gazePath.empty()) {
+        // Step a simulated clock 10 ms at a time through the path, running the real gaze logic.
+        const ULONGLONG t0 = GetTickCount64();
+        ULONGLONG t = t0;
+        Panel* was = nullptr;
+        size_t pos = 0;
+        while (pos < gazePath.size()) {
+            size_t end = gazePath.find(L';', pos);
+            if (end == std::wstring::npos) end = gazePath.size();
+            float segYaw = 0, segPitch = 0, segMs = 0;
+            swscanf_s(gazePath.substr(pos, end - pos).c_str(), L"%f,%f,%f", &segYaw, &segPitch, &segMs);
+            pos = end + 1;
+            g.previewYaw = segYaw;
+            g.previewPitch = segPitch;
+            for (int ms = 0; ms < static_cast<int>(segMs); ms += 10, t += 10) {
+                ReadPose();
+                UpdateGaze(XMLoadFloat3(&g.forward), t);
+                UpdatePanels(0.01f);
+                if (g.gazeZoomPanel != was) {
+                    was = g.gazeZoomPanel;
+                    gazeLog += Format(L"gaze %5d ms at yaw %.1f pitch %.1f: %s\n", static_cast<int>(t - t0), segYaw, segPitch,
+                                      was ? (L"zoom " + was->exe).c_str() : L"no zoom");
+                }
+            }
+        }
+    }
     if (look && g.gazed) {
         g.gazed->gazeZoomed = true;
         for (int i = 0; i < 60; i++) UpdatePanels(0.05f); // let the zoom and the push aside finish
@@ -1960,7 +2028,7 @@ int Snapshot(const std::vector<std::wstring>& args)
     if (log) {
         fwprintf(log, L"mode %s, %dx%d, saved %d %s\n", ResolveMode(width, height).c_str(), width, height, saved, g.renderer.error().c_str());
         fwprintf(log, L"tracking %d, looking at: %s\n", RokidTracking_IsRunning(), g.gazed ? g.gazed->title.c_str() : L"(none)");
-        fwprintf(log, L"mipmaps %d\n%s", g.settings.mipmaps ? 1 : 0, benchText.c_str());
+        fwprintf(log, L"mipmaps %d\n%s%s", g.settings.mipmaps ? 1 : 0, benchText.c_str(), gazeLog.c_str());
         fwprintf(log, L"gap yaw %.1f pitch %.1f %.1fx%.1f deg at %.2f m, input view %d, sliding %s to yaw %.1f pitch %.1f %.1fx%.1f deg\n",
                  g.settings.gapYawDeg, g.settings.gapPitchDeg, g.settings.gapWidthDeg, g.settings.gapHeightDeg, g.settings.gapDistanceM,
                  g.inputView, g.sliding ? g.sliding->title.c_str() : L"(none)", g.slideYaw, g.slidePitch, g.slideWidthDeg, g.slideHeightDeg);
