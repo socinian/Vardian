@@ -33,6 +33,7 @@ Microsoft Windows samples, and
 - `SpatialCalibration.cpp`, `SpatialCalibration.h`: room calibration
 - `RokidUnity/`: RokidTracking.dll and the Unity package
 - `RokidWeb/`: the WebHID sample
+- `DepthTetherDesk/`: DepthTether Desk, PC windows floating around you in the glasses
 
 ### Third-party
 
@@ -43,7 +44,7 @@ Microsoft Windows samples, and
 
 ## Binaries
 
-`RokidTracking.dll` and `DepthTether.exe` contain code under both licenses. Distributing them
+`RokidTracking.dll`, `DepthTether.exe` and `DepthTetherDesk.exe` contain code under both licenses. Distributing them
 needs no notice under the Boost license, which exempts machine-executable object code. The MIT
 License asks that its copyright notice and license text go with "all copies or substantial
 portions", so ship `LICENSE-MIT` (and, simply, this file) alongside them.

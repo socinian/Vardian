@@ -8,7 +8,10 @@
 // All functions are safe to call from one thread (Unity's main thread);
 // sensor reading runs on an internal thread.
 
-#ifdef ROKIDTRACKING_EXPORTS
+#if defined(ROKIDTRACKING_STATIC)
+// Compiled straight into an executable (DepthTether Desk), no DLL.
+#define ROKIDTRACKING_API extern "C"
+#elif defined(ROKIDTRACKING_EXPORTS)
 #define ROKIDTRACKING_API extern "C" __declspec(dllexport)
 #else
 #define ROKIDTRACKING_API extern "C" __declspec(dllimport)

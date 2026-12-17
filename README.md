@@ -11,6 +11,7 @@ This repository has three parts:
 | Part | What it is |
 | --- | --- |
 | Desktop app (this page) | A Windows tray app that shows a head-tracked window into a larger Windows desktop. |
+| [DepthTether Desk](DepthTetherDesk/README.md) | Chosen PC windows float around you, fixed in the room, each placed at its own direction, distance and size, in 2D or 3D. |
 | [Unity package](RokidUnity/README.md) | `RokidTracking.dll` plus a stereo camera rig, for your own 3D apps. |
 | [WebHID sample](RokidWeb/README.md) | A Chrome/Edge page that reads the glasses directly and renders a stereo three.js scene. |
 
